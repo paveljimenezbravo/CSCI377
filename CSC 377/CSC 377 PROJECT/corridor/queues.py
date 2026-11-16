@@ -1,0 +1,103 @@
+"""
+Queue classes used at each intersection.
+
+FifoLane       baseline lane: first come, first served (collections.deque)
+PriorityLane   adaptive lane: HeapSort re-orders the waiting vehicles by
+               priority = cumulative wait + emergency weight   (PDF algorithm 1)
+EmergencyHeap  binary min-heap of approaching emergency vehicles keyed by
+               ETA; the controller peeks at the root every tick (PDF algorithm 3)
+"""
+import heapq
+from collections import deque
+
+from .config import EMERGENCY_WEIGHT_S
+from .sorting import heapsort
+
+
+class FifoLane:
+    """A traffic lane where vehicles leave in the order they arrived."""
+
+    __slots__ = ("queue", "next_release")
+
+    def __init__(self):
+        self.queue = deque()
+        self.next_release = 0.0     # earliest time the next vehicle may cross (saturation headway)
+
+    def __len__(self):
+        return len(self.queue)
+
+    def push(self, vehicle, now):
+        self.queue.append(vehicle)
+
+    def pop(self):
+        return self.queue.popleft()
+
+    def reorder(self, now):
+        """A FIFO lane never re-orders."""
+
+    def total_wait(self, now):
+        """Sum of waits = vehicle count x mean wait (the greedy controller's weight)."""
+        return sum(now - v.queued_at for v in self.queue)
+
+    def oldest_wait(self, now):
+        return max((now - v.queued_at for v in self.queue), default=0.0)
+
+
+class PriorityLane(FifoLane):
+    """A lane whose waiting vehicles are re-ordered by priority with HeapSort."""
+
+    __slots__ = ()
+
+    def push(self, vehicle, now):
+        self.queue.append(vehicle)
+        if vehicle.emergency:           # an emergency vehicle moves up immediately
+            self.reorder(now)
+
+    def reorder(self, now):
+        """Sort the waiting vehicles, highest priority first, using HeapSort.
+
+        priority = seconds waited so far (+ EMERGENCY_WEIGHT_S for emergency vehicles)
+
+        Ordinary cars all age at the same rate, so among themselves they keep
+        first-come-first-served order; emergency vehicles jump ahead, and the
+        wait term guarantees nobody starves behind a stream of them.
+        The controller calls this whenever a lane's light turns green.
+        """
+        if len(self.queue) < 2:
+            return
+        keyed = [(-(now - v.queued_at + (EMERGENCY_WEIGHT_S if v.emergency else 0.0)), v.vid, v)
+                 for v in self.queue]
+        heapsort(keyed)
+        self.queue = deque(item[2] for item in keyed)
+
+
+class EmergencyHeap:
+    """Min-heap of (eta, vehicle_id, approach) for emergency vehicles heading to one light.
+
+    push   O(log n)   when a vehicle announces itself (telemetry)
+    peek   O(1)       the controller checks the root on every tick
+    clear  O(1)       marks a vehicle as through; its entry is popped lazily the
+                      next time it reaches the root (O(log n) extract)
+    """
+
+    __slots__ = ("_heap", "_cleared")
+
+    def __init__(self):
+        self._heap = []
+        self._cleared = set()
+
+    def __len__(self):
+        return sum(1 for _, vid, _ in self._heap if vid not in self._cleared)
+
+    def push(self, eta, vehicle_id, approach):
+        heapq.heappush(self._heap, (eta, vehicle_id, approach))
+
+    def clear(self, vehicle_id):
+        self._cleared.add(vehicle_id)
+
+    def peek(self):
+        """Earliest-arriving emergency vehicle still approaching, or None."""
+        heap = self._heap
+        while heap and heap[0][1] in self._cleared:
+            self._cleared.discard(heapq.heappop(heap)[1])
+        return heap[0] if heap else None

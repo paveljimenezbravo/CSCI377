@@ -1,0 +1,323 @@
+# Adaptive Traffic Corridor with Green-Wave Coordination
+
+**CSCI 377** · Yinson Tso, Pavel Jimenez-Bravo
+
+This is a Python simulation of a 5-light avenue corridor. It compares a fixed-timing
+baseline against an adaptive controller built from the three algorithms in the project PDF:
+HeapSort lane ordering, greedy phase allocation with green-wave offsets, and emergency
+preemption from a min-heap. Traffic demand comes from **real NYC DOT counts**. The
+1,000,000 vehicle records the project calls for are produced from those counts by
+**Monte Carlo simulation**.
+
+## Quick start
+
+```bash
+pip install -r requirements.txt
+python build_dataset.py      # ~20 s  download NYC data, clean it, generate 1,000,000 vehicles
+python run_demo.py           # ~45 s  CORE DEMO: corridor simulation, 4 controllers, stress test
+python run_benchmarks.py     # ~2.5 min  FULL SUITE: the PDF's benchmark table (--quick: under a minute)
+python run_visualizer.py     # ~10 s  VISUALIZER: replays fixed vs adaptive side by side in your browser
+python -m unittest discover -s tests -v    # 13 correctness tests
+```
+
+Needs Python 3.10 or newer (built and tested on 3.14). Every script runs from any folder.
+
+## What's in the folder
+
+```
+CSC 377 PROJECT/
+├── CSCI 377 Traffic Light Project Description (2).pdf
+├── README.md               <- this file
+├── build_dataset.py        <- builds data/ (download -> clean -> Monte Carlo)
+├── run_demo.py             <- CORE DEMO   (simulation + throughput / wait vs baseline)
+├── run_benchmarks.py       <- FULL SUITE  (insert / delete / search / sort, N up to 1,000,000)
+├── run_visualizer.py       <- VISUALIZER  (records the simulation, opens visualizer/index.html)
+├── corridor/               <- the shared Python package
+│   ├── config.py           every tunable number and file path, in one place
+│   ├── data_pipeline.py    download + clean the NYC counts
+│   ├── monte_carlo.py      turns hourly counts into individual vehicles
+│   ├── sorting.py          HeapSort, iterative random-pivot QuickSort, Timsort
+│   ├── queues.py           FIFO lane, HeapSort priority lane, emergency min-heap
+│   ├── controllers.py      fixed-timing baseline + adaptive greedy / green-wave controller
+│   ├── simulation.py       the 5-intersection corridor simulation and its metrics
+│   ├── trace.py            records a run second by second for the visualizer
+│   ├── benchmarks.py       timing harness (the PDF's Timing Methodology)
+│   └── plotting.py         charts
+├── data/                   <- see data/README.md for every column and cleaning rule
+│   ├── raw/                the NYC download, untouched (42,756 rows)
+│   ├── real/               cleaned real counts (42,746 rows) + calibration days
+│   └── monte_carlo/        vehicles_1M.csv (1,000,000 vehicles) + validation report
+├── results/                <- charts and tables written by the scripts
+│   ├── dataset/            real vs Monte Carlo demand
+│   ├── demo/               simulation results
+│   └── benchmarks/         benchmark table + Big-O plots
+├── visualizer/             <- index.html (the page) + trace.js (written by run_visualizer.py)
+└── tests/test_core.py
+```
+
+## Two levels, so you can choose
+
+The code is split so the team can decide what to present. Both levels share the
+`corridor/` package.
+
+| | Core demo: `run_demo.py` | Full suite: `run_benchmarks.py` |
+|---|---|---|
+| PDF sections | Project Description, Algorithms 1-3, "throughput vs baseline" | Data Structures & Operations Benchmark, Timing Methodology, "runtime plots vs Big-O" |
+| What it runs | All 1M vehicles through 4 controllers, a rush-hour stress test, and a sorting preview | 4 operations x 3 structures x 4 sizes x 3 input orders x 5 trials |
+| Run time | ~45 s | ~2.5 min |
+| Output | `results/demo/` | `results/benchmarks/` |
+
+## The visualizer (`run_visualizer.py`)
+
+`python run_visualizer.py` takes about 10 seconds, then opens `visualizer/index.html` in your
+browser. Two corridors, one above the other, replay the simulation second by second with
+exactly the same cars, so any difference you see comes from the signal controller.
+
+- **Three 30-minute scenarios:** the evening rush (Wednesday 5:00-5:30 pm, the busiest half
+  hour in the dataset), the 1.5x stress test from `run_demo.py`, and a quiet night (2:00-2:30 am).
+- **Any two controllers.** The defaults are the fixed baseline and adaptive + green wave.
+- **Street view:** cars queue at each light, every stop line shows its signal, and a red ring
+  marks a light that is preempting for an emergency vehicle.
+- **Time-space view:** the standard traffic-engineering picture of a green wave. Each line is one
+  avenue car, with time left to right and distance up the avenue. Flat stretches are cars
+  stopped at a red light.
+- **Live numbers** under each corridor (average wait, cars queued, trips finished, emergency
+  wait), and a chart of queued cars for both controllers. Click the chart to jump in time.
+- Shortcuts: Space play/pause, arrows 10 s, Shift + arrows 1 min, E next emergency vehicle.
+
+**It replays; it doesn't re-simulate.** `run_corridor(..., recorder=...)` writes down every queue
+join, release and signal change (`corridor/trace.py`), and the page only draws those recordings.
+Two tests check that a recording matches its simulation: the waits add up, no vehicle ever
+crosses on red, and every lane keeps the 2 s saturation headway. The folder works offline;
+without internet the page falls back to the system font.
+
+In the evening-rush window, the 2,332 cars that arrived waited 61.3 s on average under the fixed
+baseline and 26.8 s under adaptive + green wave (56% less). The 5 emergency vehicles in that
+window waited 60.7 s and 2.5 s.
+
+## Where each part of the PDF lives
+
+| PDF item | Code |
+|---|---|
+| 1M-record vehicle generator | `monte_carlo.generate_vehicles(n)` -> `data/monte_carlo/vehicles_1M.csv` |
+| Vehicle ID, arrival timestamp, velocity, lane, emergency flag | columns `vehicle_id`, `arrival_time`, `velocity_mph`, `lane`, `is_emergency` |
+| Diverse traffic regimes (sparse off-peak to rush hour) | the real hourly demand curve, the `regime` column, and `monte_carlo.generate_window(..., demand_scale=)` for stress tests |
+| HeapSort queue ordering (wait time + emergency weight) | `sorting.heapsort`, used by `queues.PriorityLane.reorder` |
+| QuickSort (random pivot, iterative) | `sorting.quicksort` |
+| Timsort | `sorting.timsort` (`list.sort`, the same algorithm as `sorted`) |
+| Greedy phase allocation (vehicle count x mean wait) | `controllers.AdaptiveController._decide` |
+| Green-wave offsets, delta_t = distance / target speed | `AdaptiveController._notify_downstream` and `add_window`; `green_wave_offsets()` for the fixed plan |
+| Emergency preemption (min-heap by ETA, O(1) root check per tick) | `queues.EmergencyHeap` + the top of `AdaptiveController.update` |
+| Fixed-timing baseline | `controllers.FixedTimeController` |
+| Throughput and average queue wait | `simulation._metrics` |
+| Insert / delete / search / sort benchmark table | `corridor/benchmarks.py`, `run_benchmarks.py` |
+| `perf_counter_ns`, 5 trials, median, random / sorted / reversed | `corridor/benchmarks.py` |
+| The PDF's `benchmark()` snippet | `benchmarks.benchmark()`, same code |
+
+## The dataset in one paragraph
+
+The NYC data (`btm5-ppia`) has 42,756 rows. Each row is one street segment, one direction,
+one day, with 24 hourly counts, adding up to **451 million counted vehicles** from
+2012-2021. That's plenty of volume, but **no individual vehicles**. The Monte Carlo
+generator closes the gap:
+
+1. For each simulated day, pick a random real counted day. The avenue samples
+   Manhattan 3rd Ave northbound, and the cross streets sample Manhattan numbered streets.
+2. Draw Poisson arrival counts around each real hourly count.
+3. Scatter those arrivals randomly within the hour.
+4. Give each vehicle a lane, a speed and an emergency flag.
+
+1,000,000 vehicles works out to **14.3 simulated days**. The synthetic hourly pattern
+correlates with the real one at **0.987** (avenue) and **0.997** (cross streets); see
+`results/dataset/real_vs_monte_carlo_demand.png`. Every synthetic vehicle keeps the
+segment ID and date of the real count behind it. Full details are in **`data/README.md`**.
+
+## The corridor model
+
+- A one-way **northbound avenue** (3 lanes) with **5 traffic lights 250 m apart**. Each light
+  has a one-way cross street (2 lanes), alternating eastbound and westbound like Manhattan.
+- **1-second ticks.** A lane with a green releases one vehicle every 2 s (1,800 per hour, the
+  standard saturation flow). Every phase change costs 4 s of yellow plus all-red.
+- Avenue vehicles drive light to light at their own speed. A vehicle's **wait** is its total
+  time queued at red lights.
+
+**The four controllers compared:**
+
+| Controller | What it does |
+|---|---|
+| Fixed (baseline) | 90-second plan (54 s avenue / 28 s cross). The lights are not coordinated. This is the PDF's baseline |
+| Fixed + green wave | Same plan, offset by delta_t = distance / 25 mph so a platoon rides a wave of greens |
+| Adaptive (greedy only) | Greedy phases + HeapSort lanes + emergency preemption + gap-out |
+| Adaptive + green wave | Everything above, plus green-wave coordination. This is the PDF's controller |
+
+**How the adaptive controller decides,** once per second:
+
+1. **Emergency preemption.** Peek at the root of the min-heap (O(1)). If an emergency vehicle
+   is 20 s or less away, give its approach the green and hold it until the vehicle passes.
+2. **Gap-out.** End a green early once its queue is empty and the 8 s minimum has been
+   served, unless an announced platoon is passing through at that moment.
+3. **Greedy choice at each cycle boundary.** Give the green to the approach with the larger
+   *weighted queue length* = vehicles waiting x mean wait. Its length is just enough to empty
+   the longest lane, from 8 s up to 60 s. A starvation guard serves anyone who has waited 90 s.
+4. **Green wave.** When a light gives the avenue a green, it tells the next light "about N cars
+   arrive delta_t = 250 m / 25 mph = 22 s from now". The next light adds that platoon to the
+   avenue's weight, so it turns green as the platoon arrives, unless the cross street has
+   waited long enough to outweigh it.
+5. **HeapSort lanes.** Whenever a lane gets a green, its waiting vehicles are re-sorted by
+   priority = wait so far + a 300 s emergency weight.
+
+## Results from this build
+
+All numbers below come from `python run_demo.py` (seeded, so they are reproducible).
+
+**All 1,000,000 vehicles (14.3 simulated days)**
+
+| Controller | Avg wait (s) | Avenue (s) | Cross st. (s) | 95th pct wait (s) | Avenue stops (of 5) | Emergency wait (s) | Vehicles / hour |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Fixed (baseline) | 49.9 | 89.4 | 26.1 | 123 | 3.89 | 48.2 | 2,915 |
+| Fixed + green wave | 25.4 | 24.4 | 26.1 | 59 | 1.85 | 25.3 | 2,915 |
+| Adaptive (greedy only) | 20.0 | 39.0 | 8.5 | 59 | 3.50 | 1.7 | 2,915 |
+| **Adaptive + green wave** | **18.8** | 24.2 | 15.6 | **46** | 2.70 | **1.6** | 2,915 |
+
+**Stress test: evening rush (3-7 pm) at 1.5x real demand (26,870 vehicles)**
+
+| Controller | Avg wait (s) | Avenue (s) | Cross st. (s) | 95th pct wait (s) | Avenue stops (of 5) | Emergency wait (s) | Vehicles / hour |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Fixed (baseline) | 89.4 | 108.1 | 78.3 | 225 | 4.64 | 86.2 | 6,658 |
+| Fixed + green wave | 68.6 | 51.1 | 78.9 | 226 | 3.36 | 60.8 | 6,665 |
+| Adaptive (greedy only) | 59.5 | 110.5 | 29.4 | 183 | 4.49 | 2.1 | 6,678 |
+| **Adaptive + green wave** | **51.3** | 68.9 | 40.9 | **123** | 3.54 | **2.0** | **6,683** |
+
+**What the results say**
+
+1. **Adaptive + green wave cuts the average wait by 62%** (49.9 s to 18.8 s) and
+   emergency-vehicle wait by **97%** (48.2 s to 1.6 s).
+2. **Each half of the controller fixes a different problem.** The green wave helps the
+   avenue: even the fixed plan's avenue wait falls from 89 s to 24 s. Greedy allocation
+   helps the cross streets (26 s to 8.5 s) but leaves the avenue at 39 s. Combining them
+   gives the best overall result.
+3. **There's a trade-off.** Adding the green wave to the adaptive controller raises the
+   cross-street wait from 8.5 s to 15.6 s, in exchange for cutting the avenue wait from
+   39.0 s to 24.2 s.
+4. **Throughput only differs when the road is near capacity.** A controller can only move
+   the cars that show up. At 1.5x rush-hour demand, adaptive control cuts the wait by 43%
+   and moves 0.4% more vehicles.
+5. **Above capacity, nothing saves you.** This came from extra runs beyond the demo; try
+   `python run_demo.py --stress-scale 2.5`. At 2x demand, every controller builds queues
+   of about 1,000 cars. At 2.5x, the adaptive controller moves about 3% *fewer* vehicles per
+   hour than fixed timing (8,060 vs 8,314). That's because the 90 s starvation guard forces
+   near-50/50 splits once every queue is long. It's a good thing to discuss and a possible
+   improvement.
+
+**Sorting preview** (`results/demo/sort_preview.csv`, 100,000 real records): HeapSort
+266.7 ms, QuickSort 176.1 ms, Timsort 23.9 ms. Timings vary a little from run to run.
+
+## Benchmark results (`run_benchmarks.py`)
+
+The full suite took **148 s** on the build machine (Windows 11, Python 3.14). Every number
+is the median of 5 randomized trials on real records from the dataset. Raw numbers are in
+`results/benchmarks/benchmark_results.csv`, and the charts are `sort_runtime.png` and
+`per_operation_runtime.png` in the same folder.
+
+**Sorting n records (ms)**
+
+| Algorithm | Input | n = 1K | 10K | 100K | 1M |
+|---|---|---:|---:|---:|---:|
+| HeapSort | random | 1.02 | 16.3 | 261 | 3,291 |
+| HeapSort | sorted | 1.06 | 15.2 | 202 | 2,217 |
+| HeapSort | reversed | 0.94 | 14.5 | 205 | 2,152 |
+| QuickSort | random | 0.79 | 12.5 | 193 | 2,386 |
+| QuickSort | sorted | 0.78 | 11.4 | 155 | 1,384 |
+| QuickSort | reversed | 0.75 | 11.5 | 142 | 1,400 |
+| Timsort | random | 0.14 | 2.55 | 52.7 | 592 |
+| Timsort | sorted | 0.02 | 0.24 | 4.66 | 12.9 |
+| Timsort | reversed | 0.02 | 0.24 | 4.16 | 12.5 |
+
+**One operation on a structure already holding n items (ns per operation, random input)**
+
+| Operation | Structure | Big-O | n = 1K | 10K | 100K | 1M | Growth exponent* |
+|---|---|---|---:|---:|---:|---:|---:|
+| Insert | `list.append` | O(1) | 23 | 17 | 30 | 35 | 0.06 |
+| Insert | `heapq.heappush` | O(log n) | 75 | 93 | 189 | 221 | 0.07 |
+| Insert | `bisect.insort` | O(n) | 348 | 1,605 | 12,431 | 115,565 | 0.97 |
+| Delete | `list.pop(0)` | O(n) | 92 | 15,170 | 158,350 | 457,009 | 0.46 |
+| Delete | `deque.popleft` | O(1) | 23 | 31 | 57 | 96 | 0.23 |
+| Delete | `heapq.heappop` | O(log n) | 228 | 660 | 1,613 | 2,332 | 0.16 |
+| Search | dict lookup | O(1) | 30 | 46 | 132 | 190 | 0.16 |
+| Search | binary search | O(log n) | 123 | 195 | 369 | 693 | 0.27 |
+| Search | linear scan | O(n) | 2,973 | 47,068 | 959,658 | 15,384,689 | 1.21 |
+
+\*The slope of log(time) against log(n) from 100K to 1M. For reference: O(1) gives about
+0, O(log n) about 0.08, O(n) about 1, and O(n log n) about 1.08.
+
+**What the benchmarks show**
+
+1. **All three sorts grow like n log n.** Their exponents are 1.05-1.10, against 1.08 in theory.
+2. **Timsort's best case is O(n).** It sorts already-sorted or reversed input in 13 ms at
+   1M, versus 592 ms for random input (46x faster). Random pivots keep QuickSort's sorted
+   input away from its O(n^2) worst case. HeapSort does n log n work whatever the order.
+   Both run faster on sorted input than on random input, probably because memory gets
+   accessed in a more cache-friendly order.
+3. **Timsort is 4-6x faster than our sorts on random data, mainly because it's written in
+   C** and ours are pure Python. That's a constant factor: the growth rates match.
+4. **Input order exposes best and worst cases.** At n = 1M, `bisect.insort` costs 326 ns
+   when each new key is the largest, because the item goes at the end and only the
+   O(log n) search remains. It costs 239,363 ns when each key is the smallest, because all
+   1M items shift. `heappush` takes 150 ns for largest keys (no sift-up) and 423 ns for
+   smallest keys (sifts all the way to the root).
+5. **Real hardware bends the curves, and the report can explain why:**
+   - `list.pop(0)` is O(n), but its exponent is only 0.46 from 100K to 1M. A separate check
+     found the cost per item moved is constant within each size range: 1.58 ns from 10K to
+     100K, and 0.45 ns from 1M to 2M. The C library switches to a faster memory-copy method
+     for blocks over about 1 MB. Within each range the cost is exactly linear.
+   - At 1M items, dict lookup, binary search and `deque.popleft` creep upward (exponents
+     0.16-0.27 instead of about 0). 1M records no longer fit in the CPU cache, so more
+     accesses wait on main memory. The same effect pushes linear scan slightly above 1 (1.21).
+6. **Measuring append took care.** Python builds a list with exactly n slots, so the first
+   append afterwards copies the entire list into a bigger block. The benchmark triggers that
+   one-time growth outside the timer. Without that step, 1,000 timed appends at n = 1M
+   averaged about 1,300 ns each. This is the "amortized" in "O(1) amortized": the big copy
+   happens only once every ~n/8 appends.
+
+**How it's timed (per the PDF):**
+
+- `time.perf_counter_ns()` times only the operation. Building data, copying, checking and
+  printing all happen outside the timer.
+- Each of the 5 trials uses a fresh random sample of the 1M records, and the median is
+  reported. Inputs come in random, sorted and reversed order.
+- Insert, delete and search time a batch of 1,000 operations (100 for linear scan) on a
+  structure already holding n items, and report the average per operation. That matches
+  the PDF's per-operation Big-O column and keeps the O(n) structures practical at n = 1M.
+- Search uses random order only, since the order of the list can't change what one lookup
+  costs.
+- After every run, each sort's output is checked against Python's `sorted()`, outside the
+  timer.
+
+## Assumptions and simplifications (be ready to defend these)
+
+- **Demand is real; the geometry is modelled.** The city counted scattered points along each
+  avenue, not consecutive blocks, so the corridor (5 lights, 250 m apart, 3 + 2 lanes) is a
+  model whose traffic matches real 3rd Avenue counts. It doesn't copy one specific stretch.
+- **Speeds, lane shares and the 0.2% emergency rate are assumptions.** They're listed in
+  `data/README.md` and set in `corridor/config.py`.
+- **No turning traffic, no acceleration, unlimited queue space** (no spill-back into the
+  previous intersection).
+- **Priority lanes let an emergency vehicle move to the front of its lane.** In reality,
+  cars pull over.
+- **1-second ticks:** each wait can include up to 1 s of rounding. That's the same for every
+  controller.
+- **Timsort runs in C, while our HeapSort and QuickSort are pure Python.** Compare growth
+  rates (the slopes), not raw speed.
+- **The fixed baseline's offsets are arbitrary on purpose**, so its lights are uncoordinated.
+  Its 54 / 28 s split matches the avenue-to-cross-street demand ratio.
+
+## Things to decide together
+
+- Present the core demo only, or the core demo plus the full benchmark suite?
+- Keep "Fixed + green wave" as a second baseline? It separates what *coordination* buys
+  from what *adaptivity* buys (results point 2).
+- Try to fix the over-capacity behaviour (results point 5)?
+- Use the visualizer live in the presentation, and which scenario?
+
+AI disclosure: the dataset pipeline and the code in this folder were generated with Claude
+(Anthropic) at the team's request.

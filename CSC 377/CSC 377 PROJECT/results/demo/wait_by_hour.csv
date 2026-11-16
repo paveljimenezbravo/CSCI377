@@ -1,0 +1,97 @@
+controller,hour,avg_wait_s
+Fixed (baseline),0,52.52170903139927
+Fixed (baseline),1,49.893190552147885
+Fixed (baseline),2,44.72013836442439
+Fixed (baseline),3,42.048193518692635
+Fixed (baseline),4,41.118104698489994
+Fixed (baseline),5,43.873388842024966
+Fixed (baseline),6,46.99672912447003
+Fixed (baseline),7,49.1450286652478
+Fixed (baseline),8,49.04924359345119
+Fixed (baseline),9,46.76381606698201
+Fixed (baseline),10,48.778512908125236
+Fixed (baseline),11,48.53365123779203
+Fixed (baseline),12,49.30929355588551
+Fixed (baseline),13,50.96058496187934
+Fixed (baseline),14,51.38473844853388
+Fixed (baseline),15,50.672713438962575
+Fixed (baseline),16,50.00704753665902
+Fixed (baseline),17,50.34534625474771
+Fixed (baseline),18,51.364017483061154
+Fixed (baseline),19,51.92908586405839
+Fixed (baseline),20,53.04913040773803
+Fixed (baseline),21,52.674544778858326
+Fixed (baseline),22,52.87637118988904
+Fixed (baseline),23,51.64099733527142
+Fixed + green wave,0,23.453226417283677
+Fixed + green wave,1,22.351539374424924
+Fixed + green wave,2,21.41518097415591
+Fixed + green wave,3,21.22837668100093
+Fixed + green wave,4,20.90532404218602
+Fixed + green wave,5,20.704538631553408
+Fixed + green wave,6,24.03448183650159
+Fixed + green wave,7,25.386138726420523
+Fixed + green wave,8,25.970340403747773
+Fixed + green wave,9,25.18591004884515
+Fixed + green wave,10,25.126445679774683
+Fixed + green wave,11,25.557315005418477
+Fixed + green wave,12,25.619943025599845
+Fixed + green wave,13,26.400203197233186
+Fixed + green wave,14,26.044260214800076
+Fixed + green wave,15,27.773362727791383
+Fixed + green wave,16,27.427795228616013
+Fixed + green wave,17,27.420734875622205
+Fixed + green wave,18,28.393779717722794
+Fixed + green wave,19,25.94405626916256
+Fixed + green wave,20,25.826921278976933
+Fixed + green wave,21,26.580821684274255
+Fixed + green wave,22,24.49892662903694
+Fixed + green wave,23,23.35684353038029
+Adaptive (greedy only),0,18.548789104602992
+Adaptive (greedy only),1,16.35535810309242
+Adaptive (greedy only),2,13.05785484935063
+Adaptive (greedy only),3,11.561489336854402
+Adaptive (greedy only),4,11.191967680643128
+Adaptive (greedy only),5,12.942442429500721
+Adaptive (greedy only),6,16.521014134331967
+Adaptive (greedy only),7,19.29646846233339
+Adaptive (greedy only),8,20.207184276159637
+Adaptive (greedy only),9,18.48757445026223
+Adaptive (greedy only),10,19.608835152544597
+Adaptive (greedy only),11,19.444695736652115
+Adaptive (greedy only),12,20.071904770020907
+Adaptive (greedy only),13,21.061996272672317
+Adaptive (greedy only),14,21.821136482548553
+Adaptive (greedy only),15,22.56227721588141
+Adaptive (greedy only),16,22.26142616968968
+Adaptive (greedy only),17,22.349979075024915
+Adaptive (greedy only),18,23.21045839273988
+Adaptive (greedy only),19,21.752246752673972
+Adaptive (greedy only),20,22.23834401446283
+Adaptive (greedy only),21,21.785036353619507
+Adaptive (greedy only),22,20.93036979299713
+Adaptive (greedy only),23,19.21279164439292
+Adaptive + green wave,0,17.965546391821515
+Adaptive + green wave,1,16.028569552519624
+Adaptive + green wave,2,13.899145053694074
+Adaptive + green wave,3,12.593101385844802
+Adaptive + green wave,4,12.280223293769208
+Adaptive + green wave,5,13.557586921767664
+Adaptive + green wave,6,16.067057033740248
+Adaptive + green wave,7,18.00778790332409
+Adaptive + green wave,8,18.766535143535126
+Adaptive + green wave,9,17.771168844326535
+Adaptive + green wave,10,18.283485547750015
+Adaptive + green wave,11,18.335749523699313
+Adaptive + green wave,12,18.799781752080793
+Adaptive + green wave,13,19.385866716372185
+Adaptive + green wave,14,20.0027365761669
+Adaptive + green wave,15,20.495272893636127
+Adaptive + green wave,16,20.43657149091608
+Adaptive + green wave,17,20.638458284765324
+Adaptive + green wave,18,21.579428815249074
+Adaptive + green wave,19,20.298541625454355
+Adaptive + green wave,20,20.77901885144924
+Adaptive + green wave,21,20.011390336646034
+Adaptive + green wave,22,19.966732635672177
+Adaptive + green wave,23,18.816136925157554

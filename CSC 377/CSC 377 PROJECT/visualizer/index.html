@@ -1,0 +1,1026 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Corridor Visualizer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass+Mono:wght@400;600&family=Overpass:wght@400;600;800&display=swap">
+<style>
+/* Layout: one working column. A guide-sign masthead, the scenario + playback bar, two stacked
+   corridor panels (street view or time-space diagram), then the queue timeline and the key.
+   Type: Overpass (an open cousin of the US highway-sign face) with Overpass Mono for numbers. */
+:root {
+  --bg: #f2f3ef;
+  --panel: #fcfcfb;
+  --ink: #0b0b0b;
+  --ink-2: #52514e;
+  --muted: #6c6a65;
+  --rule: #e1e0d9;
+  --axis: #c3c2b7;
+  --focus: #2a78d6;
+  --ground: #e4e5df;
+  --asphalt: #3b3d41;
+  --lane-mark: rgba(255, 255, 255, 0.42);
+  --car: #f4f4f0;
+  --car-line: rgba(70, 69, 66, 0.5);
+  --sign: #006b4f;
+  --sign-ink: #ffffff;
+  --go: #0ca30c;
+  --caution: #fab219;
+  --stop: #d03b3b;
+  --ev: #e0403f;
+  --ev-flash: #3987e5;
+  --c-fixed: #2a78d6;
+  --c-fixed-gw: #eb6834;
+  --c-adaptive: #1baf7a;
+  --c-adaptive-gw: #eda100;
+  --font-ui: "Overpass", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-num: "Overpass Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e0f0f; --panel: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #9b9991;
+    --rule: #2c2c2a; --axis: #45453f; --focus: #3987e5; --ground: #141515; --asphalt: #2e3033;
+    --lane-mark: rgba(255, 255, 255, 0.3); --car: #e6e6e1; --car-line: rgba(195, 194, 183, 0.45);
+    --sign: #0a7556; --c-fixed: #3987e5; --c-fixed-gw: #d95926; --c-adaptive: #199e70; --c-adaptive-gw: #c98500;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e0f0f; --panel: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #9b9991;
+  --rule: #2c2c2a; --axis: #45453f; --focus: #3987e5; --ground: #141515; --asphalt: #2e3033;
+  --lane-mark: rgba(255, 255, 255, 0.3); --car: #e6e6e1; --car-line: rgba(195, 194, 183, 0.45);
+  --sign: #0a7556; --c-fixed: #3987e5; --c-fixed-gw: #d95926; --c-adaptive: #199e70; --c-adaptive-gw: #c98500;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--font-ui); }
+.page {
+  max-width: 1480px; margin: 0 auto; display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr);
+  padding-block: 18px 40px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+h1, h2, h3 { text-wrap: balance; }
+
+/* masthead: the title as a green guide sign */
+.masthead { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 24px; }
+.plate {
+  background: var(--sign); color: var(--sign-ink); border: 2px solid var(--sign-ink);
+  border-radius: 10px; box-shadow: 0 0 0 3px var(--sign); padding: 8px 18px 5px; margin: 3px;
+}
+.plate h1 { margin: 0; font-weight: 800; font-size: clamp(22px, 3vw, 30px); line-height: 1.1; letter-spacing: 0.005em; }
+.plate p { margin: 0; font-size: 11.5px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
+.masthead-text { flex: 1 1 420px; min-width: 0; }
+.eyebrow { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.lede { margin: 2px 0 0; color: var(--ink-2); max-width: 78ch; }
+
+/* playback bar */
+.bar { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 10px 12px; display: grid; gap: 10px; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-width: 0; }
+.seg { display: inline-flex; border: 1px solid var(--axis); border-radius: 8px; overflow: hidden; flex: none; }
+.seg button {
+  border: 0; background: transparent; color: var(--ink-2); font: 600 13.5px/1 var(--font-ui);
+  padding: 9px 12px 7px; cursor: pointer;
+}
+.seg button + button { border-left: 1px solid var(--axis); }
+.seg button:hover { background: var(--rule); color: var(--ink); }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--panel); }
+.btn {
+  border: 1px solid var(--axis); background: transparent; color: var(--ink); border-radius: 8px;
+  font: 600 13.5px/1 var(--font-ui); padding: 9px 12px 7px; cursor: pointer; flex: none;
+}
+.btn:hover { background: var(--rule); }
+.btn-play { background: var(--ink); color: var(--panel); border-color: var(--ink); min-width: 96px; }
+.btn-play:hover { background: var(--ink-2); }
+.clock { font: 600 19px/1 var(--font-num); font-variant-numeric: tabular-nums; min-width: 11ch; }
+.scrub { flex: 1 1 260px; min-width: 160px; accent-color: var(--ink); }
+.scenario-note { margin: 0; color: var(--ink-2); font-size: 13.5px; }
+.label { font-size: 11.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+
+.headline { margin: 0; font-size: 16.5px; max-width: 110ch; }
+.headline b { font-weight: 700; font-variant-numeric: tabular-nums; }
+.headline .who { font-weight: 600; white-space: nowrap; }
+.headline .who::before {
+  content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px;
+  background: var(--swatch); margin-right: 5px; vertical-align: 0;
+}
+
+/* corridor panels */
+.corridor { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; }
+.corridor-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; padding: 9px 12px; border-bottom: 1px solid var(--rule); }
+.picker { display: flex; align-items: center; gap: 8px; }
+.swatch { width: 12px; height: 12px; border-radius: 3px; background: var(--swatch); flex: none; }
+select {
+  font: 600 14.5px var(--font-ui); color: var(--ink); background: var(--panel);
+  border: 1px solid var(--axis); border-radius: 8px; padding: 6px 10px 4px; max-width: 100%;
+}
+.stats { display: flex; flex-wrap: wrap; gap: 4px 24px; margin-left: auto; }
+.stat { display: grid; }
+.stat b { font: 600 17px/1.25 var(--font-num); font-variant-numeric: tabular-nums; }
+canvas.road { display: block; width: 100%; max-width: 100%; height: 196px; background: var(--ground); }
+
+/* queue timeline */
+.timeline { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 12px 12px 6px; position: relative; }
+.timeline-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 6px 20px; }
+.timeline h2 { font-size: 15.5px; margin: 0; }
+.timeline-head p { margin: 0; color: var(--ink-2); font-size: 13px; }
+.legend { display: flex; gap: 6px 16px; flex-wrap: wrap; font-size: 13px; color: var(--ink-2); }
+.legend span::before {
+  content: ""; display: inline-block; width: 16px; height: 3px; border-radius: 2px;
+  background: var(--swatch); vertical-align: middle; margin-right: 6px;
+}
+.legend .ev-key::before { width: 0; height: 0; border-radius: 0; background: none; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 7px solid var(--ev); }
+#tl { display: block; width: 100%; max-width: 100%; height: 170px; margin-top: 6px; cursor: crosshair; }
+.tip {
+  position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--axis);
+  border-radius: 8px; padding: 6px 9px 4px; font-size: 12.5px; line-height: 1.4; white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+}
+.tip b { font-family: var(--font-num); font-weight: 600; }
+
+/* key */
+.key { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px 28px; color: var(--ink-2); font-size: 13.5px; padding-top: 4px; }
+.key h3 { margin: 0 0 6px; font-size: 11.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.key ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 7px; }
+.key li { display: flex; gap: 10px; align-items: flex-start; }
+.key p { margin: 0 0 7px; max-width: 70ch; }
+.glyph { flex: none; width: 34px; height: 18px; border-radius: 4px; background: var(--asphalt); position: relative; margin-top: 1px; }
+.glyph i { position: absolute; display: block; }
+kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; color: var(--ink); }
+.error { background: var(--panel); border: 1px solid var(--stop); border-radius: 10px; padding: 12px 14px; color: var(--ink); }
+.narrow-note { display: none; margin: 0; font-size: 13px; color: var(--muted); }
+@media (max-width: 720px) {
+  .narrow-note { display: block; }
+  .stats { margin-left: 0; }
+  .clock { font-size: 17px; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="masthead">
+    <div class="plate">
+      <h1>Corridor Visualizer</h1>
+      <p>5 lights &middot; 250 m apart &middot; northbound</p>
+    </div>
+    <div class="masthead-text">
+      <p class="eyebrow">CSCI 377 &middot; Adaptive Traffic Corridor with Green-Wave Coordination</p>
+      <p class="lede">Watch the Python simulation replayed second by second. Both corridors get exactly the same cars from the Monte Carlo dataset, so any difference comes from the signal controller.</p>
+    </div>
+  </header>
+
+  <div class="error" id="error" hidden></div>
+
+  <section class="bar" aria-label="Scenario and playback">
+    <div class="row">
+      <div class="seg" role="group" aria-label="Scenario" id="scenarios"></div>
+      <p class="scenario-note" id="scenario-note"></p>
+    </div>
+    <div class="row">
+      <button class="btn btn-play" id="play" type="button">Play</button>
+      <div class="seg" role="group" aria-label="Playback speed" id="speeds"></div>
+      <span class="clock" id="clock" aria-live="off">5:00:00 pm</span>
+      <input class="scrub" id="scrub" type="range" min="0" max="1800" step="1" value="0" aria-label="Time in the window">
+      <button class="btn" id="next-ev" type="button">Next emergency vehicle</button>
+      <div class="seg" role="group" aria-label="View" id="views"></div>
+    </div>
+    <p class="narrow-note">This works best on a laptop or projector; on a phone the cars are very small.</p>
+  </section>
+
+  <p class="headline" id="headline"></p>
+
+  <section class="corridor" id="panel-a" aria-label="Top corridor">
+    <div class="corridor-head">
+      <div class="picker"><span class="swatch"></span><select id="select-a" aria-label="Controller for the top corridor"></select></div>
+      <div class="stats">
+        <div class="stat" title="Average total wait at red lights of the trips that finished since the window began"><span class="label">Avg wait, finished trips</span><b data-stat="avg">&ndash;</b></div>
+        <div class="stat" title="Cars queued at a stop line anywhere in the corridor right now"><span class="label">In queues now</span><b data-stat="queued">&ndash;</b></div>
+        <div class="stat" title="Trips that left the corridor since the window began"><span class="label">Trips finished</span><b data-stat="through">&ndash;</b></div>
+        <div class="stat" title="Average wait of the emergency vehicles that finished since the window began"><span class="label">Emergency avg wait</span><b data-stat="ev">&ndash;</b></div>
+      </div>
+    </div>
+    <canvas class="road" role="img" aria-label="Top corridor: five traffic lights with cars queuing and moving"></canvas>
+  </section>
+
+  <section class="corridor" id="panel-b" aria-label="Bottom corridor">
+    <div class="corridor-head">
+      <div class="picker"><span class="swatch"></span><select id="select-b" aria-label="Controller for the bottom corridor"></select></div>
+      <div class="stats">
+        <div class="stat" title="Average total wait at red lights of the trips that finished since the window began"><span class="label">Avg wait, finished trips</span><b data-stat="avg">&ndash;</b></div>
+        <div class="stat" title="Cars queued at a stop line anywhere in the corridor right now"><span class="label">In queues now</span><b data-stat="queued">&ndash;</b></div>
+        <div class="stat" title="Trips that left the corridor since the window began"><span class="label">Trips finished</span><b data-stat="through">&ndash;</b></div>
+        <div class="stat" title="Average wait of the emergency vehicles that finished since the window began"><span class="label">Emergency avg wait</span><b data-stat="ev">&ndash;</b></div>
+      </div>
+    </div>
+    <canvas class="road" role="img" aria-label="Bottom corridor: five traffic lights with cars queuing and moving"></canvas>
+  </section>
+
+  <section class="timeline" aria-label="Cars in queues over the window">
+    <div class="timeline-head">
+      <div>
+        <h2>Cars in queues across the corridor</h2>
+        <p>Click anywhere on the chart to jump to that moment.</p>
+      </div>
+      <div class="legend" id="legend"></div>
+    </div>
+    <svg id="tl" role="img" aria-label="Line chart of cars in queues over the half hour for the two selected controllers"></svg>
+    <div class="tip" id="tip" hidden></div>
+  </section>
+
+  <section class="key" aria-label="How to read the visualizer">
+    <div>
+      <h3>On the road</h3>
+      <ul>
+        <li><span class="glyph"><i style="left:8px;top:6px;width:9px;height:6px;background:var(--car)"></i><i style="left:20px;top:6px;width:9px;height:6px;background:var(--car)"></i></span><span>A car from the Monte Carlo dataset, driving at its own speed.</span></li>
+        <li><span class="glyph"><i style="left:12px;top:5px;width:11px;height:8px;background:var(--ev);border-radius:2px"></i><i style="left:16px;top:7px;width:3px;height:4px;background:var(--ev-flash)"></i></span><span>Emergency vehicle (0.2% of traffic), with flashing lights.</span></li>
+        <li><span class="glyph"><i style="left:7px;top:3px;width:3px;height:12px;background:var(--go)"></i><i style="left:16px;top:3px;width:3px;height:12px;background:var(--caution)"></i><i style="left:25px;top:3px;width:3px;height:12px;background:var(--stop)"></i></span><span>Stop line colour is the signal for that approach. Yellow plus all-red lasts 4 s, and nobody moves.</span></li>
+        <li><span class="glyph" style="background:transparent;border:2px solid var(--ev)"></span><span>Red ring: the light is holding a green for an approaching emergency vehicle (preemption).</span></li>
+        <li><span class="glyph" style="background:transparent;color:var(--ink-2);font:600 12px/18px var(--font-num);text-align:center">+12</span><span>More cars queued than fit on screen.</span></li>
+      </ul>
+    </div>
+    <div>
+      <h3>How to read it</h3>
+      <p>Nothing here is simulated in the browser. Both corridors replay recordings of <code>corridor/simulation.py</code>, made by <code>run_visualizer.py</code>, for exactly the same vehicles.</p>
+      <p>In the time-space view each line is one avenue car: time runs left to right over the last 4 minutes, distance runs up the avenue. Flat stretches are cars stopped at a light. In a green wave, lines run straight through the green bars.</p>
+      <p>Shortcuts: <kbd>Space</kbd> play or pause, <kbd>&larr;</kbd> <kbd>&rarr;</kbd> 10 s, <kbd>Shift</kbd> + arrows 1 min, <kbd>E</kbd> next emergency vehicle.</p>
+    </div>
+    <div>
+      <h3>Drawing shortcuts</h3>
+      <p>The model has no acceleration, so cars start and stop at full speed; queued cars glide forward only to make the picture readable.</p>
+      <p>Queues have unlimited room in the model. Cars that would back up past the previous light are counted in the +N label instead of drawn.</p>
+      <p id="data-note"></p>
+    </div>
+  </section>
+</div>
+
+<script src="trace.js"></script>
+<script>
+(function () {
+  'use strict';
+  const DATA = window.CORRIDOR_TRACE;
+  const $ = sel => document.querySelector(sel);
+  const errorBox = $('#error');
+  function fail(message) { errorBox.hidden = false; errorBox.textContent = message; }
+  window.addEventListener('error', e => fail('The visualizer hit an error: ' + e.message));
+  if (!DATA) {
+    fail('No recording found. Run  python run_visualizer.py  in the project folder first. ' +
+         'It writes visualizer/trace.js next to this page.');
+    return;
+  }
+
+  // ------------------------------------------------------------------ constants
+  const G = DATA.geometry, N = G.lights;
+  const LIGHT_M = [0];
+  for (let k = 1; k < N; k++) LIGHT_M.push(LIGHT_M[k - 1] + G.spacing_m[k - 1]);
+  const END_M = LIGHT_M[N - 1];
+  const APPROACH_M = 170, EXIT_M = 110;   // road drawn before light 1 and after light 5
+  const MOVE_UP_S = 1.2;                  // display only: how long a queued car takes to move up
+  const AMBER_S = 3;                      // of the 4 s clearance, show yellow first, then all-red
+  const TS_SPAN = 240;                    // time-space view: seconds of history shown
+  const COLOR_VAR = {
+    'Fixed (baseline)': '--c-fixed', 'Fixed + green wave': '--c-fixed-gw',
+    'Adaptive (greedy only)': '--c-adaptive', 'Adaptive + green wave': '--c-adaptive-gw',
+  };
+  const SPEEDS = [1, 4, 10, 30];
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+  // ------------------------------------------------------------------ helpers
+  function countAtMost(arr, x) {          // number of sorted items <= x
+    let lo = 0, hi = arr.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (arr[mid] <= x) lo = mid + 1; else hi = mid; }
+    return lo;
+  }
+  function firstAtLeast(arr, x) {         // index of the first sorted item >= x
+    let lo = 0, hi = arr.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (arr[mid] < x) lo = mid + 1; else hi = mid; }
+    return lo;
+  }
+  const two = n => String(n).padStart(2, '0');
+  function clockText(seconds, withSeconds) {
+    let s = Math.floor(seconds) % 86400;
+    if (s < 0) s += 86400;
+    const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+    const base = `${(h % 12) || 12}:${two(m)}`;
+    return withSeconds ? `${base}:${two(s % 60)} ${h < 12 ? 'am' : 'pm'}` : base;
+  }
+  const lanesKey = (light, ap, lane) => light * 8 + ap * 4 + lane;
+  const isEB = light => G.cross_directions[light] === 'EB';
+
+  // ------------------------------------------------------------------ data
+  const cache = new Map();
+  function getRun(scenario, name) {
+    const key = scenario.id + '|' + name;
+    if (!cache.has(key)) cache.set(key, prepareRun(scenario.runs[name]));
+    return cache.get(key);
+  }
+
+  function prepareRun(raw) {
+    const V = raw.vehicles, n = V.length;
+    const ap = new Uint8Array(n), lane = new Uint8Array(n), em = new Uint8Array(n), k0 = new Uint8Array(n);
+    const speed = new Float32Array(n), wait = new Float32Array(n), off = new Int32Array(n + 1);
+    let total = 0;
+    for (let i = 0; i < n; i++) total += V[i][7].length;
+    const T = new Float64Array(total);
+    let p = 0;
+    for (let i = 0; i < n; i++) {
+      const v = V[i];
+      ap[i] = v[1]; lane[i] = v[2]; em[i] = v[3]; speed[i] = Math.max(1, v[4] / 10); k0[i] = v[5]; wait[i] = v[6] / 10;
+      off[i] = p;
+      for (const x of v[7]) T[p++] = x / 10;
+    }
+    off[n] = p;
+    const start = new Float64Array(n), last = new Float64Array(n);
+    let maxDur = 0;
+    for (let i = 0; i < n; i++) {
+      start[i] = T[off[i]]; last[i] = T[off[i + 1] - 1];
+      maxDur = Math.max(maxDur, last[i] - start[i]);
+    }
+    // Trips that finish after the window opens, in finishing order, for the live averages.
+    const done = [];
+    for (let i = 0; i < n; i++) if (last[i] >= 0) done.push(i);
+    done.sort((a, b) => last[a] - last[b]);
+    const doneT = new Float64Array(done.length), doneSum = new Float64Array(done.length + 1);
+    done.forEach((i, j) => { doneT[j] = last[i]; doneSum[j + 1] = doneSum[j] + wait[i]; });
+    const evDone = done.filter(i => em[i]);
+    const evT = new Float64Array(evDone.length), evSum = new Float64Array(evDone.length + 1);
+    evDone.forEach((i, j) => { evT[j] = last[i]; evSum[j + 1] = evSum[j] + wait[i]; });
+    // Release times per lane: lets queued cars glide forward after the front car leaves.
+    const releases = new Map();
+    for (let i = 0; i < n; i++) {
+      const hops = (off[i + 1] - off[i]) >> 1;
+      for (let j = 0; j < hops; j++) {
+        const key = lanesKey(k0[i] + j, ap[i], lane[i]);
+        let list = releases.get(key);
+        if (!list) releases.set(key, list = []);
+        list.push(T[off[i] + 2 * j + 1]);
+      }
+    }
+    for (const [key, list] of releases) releases.set(key, Float64Array.from(list).sort());
+    const signals = raw.signals.map(ch => ({ t: Float64Array.from(ch, c => c[0] / 10), c: Uint8Array.from(ch, c => c[1]) }));
+    const preempt = raw.preempt.map(spans => spans.map(s => [s[0] / 10, s[1] / 10]));
+    const evArrivals = [];
+    for (let i = 0; i < n; i++) if (em[i] && start[i] >= 0) evArrivals.push(i);
+    return { n, ap, lane, em, k0, speed, wait, off, T, start, last, maxDur, doneT, doneSum, evT, evSum,
+             releases, signals, preempt, evArrivals, waiting: Int32Array.from(raw.waiting), summary: raw.summary };
+  }
+
+  function signalAt(R, k, t) {
+    const s = R.signals[k], i = countAtMost(s.t, t) - 1;
+    if (i < 0) return ['stop', 'stop'];
+    const code = s.c[i];
+    if (code === 0) return ['go', 'stop'];
+    if (code === 1) return ['stop', 'go'];
+    const before = i > 0 ? s.c[i - 1] : 0, amber = t - s.t[i] < AMBER_S;
+    return [amber && before === 0 ? 'caution' : 'stop', amber && before === 1 ? 'caution' : 'stop'];
+  }
+  function preemptingAt(R, k, t) {
+    for (const span of R.preempt[k]) if (span[0] <= t && t < span[1]) return true;
+    return false;
+  }
+
+  // ------------------------------------------------------------------ theme
+  let th = {};
+  function readTheme() {
+    const cs = getComputedStyle(document.documentElement), v = name => cs.getPropertyValue(name).trim();
+    th = { panel: v('--panel'), ink: v('--ink'), ink2: v('--ink-2'), muted: v('--muted'), rule: v('--rule'),
+           axis: v('--axis'), ground: v('--ground'), asphalt: v('--asphalt'), lane: v('--lane-mark'),
+           car: v('--car'), carLine: v('--car-line'), go: v('--go'), caution: v('--caution'),
+           stop: v('--stop'), ev: v('--ev'), evFlash: v('--ev-flash'),
+           font: getComputedStyle(document.body).fontFamily };
+  }
+
+  // ------------------------------------------------------------------ state
+  const scenarios = DATA.scenarios;
+  const state = {
+    scenario: scenarios[0], a: 'Fixed (baseline)', b: 'Adaptive + green wave',
+    t: 0, playing: false, speed: 10, view: 'street',
+  };
+  const fromHash = scenarios.find(s => '#' + s.id === location.hash);
+  if (fromHash) state.scenario = fromHash;
+  if (!DATA.controllers.includes(state.a)) state.a = DATA.controllers[0];
+  if (!DATA.controllers.includes(state.b)) state.b = DATA.controllers[DATA.controllers.length - 1];
+
+  // ------------------------------------------------------------------ street view
+  function streetGeometry(W, H) {
+    const padX = 8, scale = (W - 2 * padX) / (APPROACH_M + END_M + EXIT_M);
+    const laneH = Math.max(8, Math.min(13, Math.round(scale * 9)));
+    const yMid = Math.round(H / 2), yTop = yMid - 1.5 * laneH, yBot = yMid + 1.5 * laneH;
+    const xc = LIGHT_M.map(m => padX + (m + APPROACH_M) * scale);
+    const half = laneH;                                    // cross street = 2 lanes
+    const pitch = Math.max(5.5, 7 * scale);                // queue spacing, front to front
+    const carLen = Math.max(4.5, pitch * 0.8), carW = Math.max(4, laneH - 5);
+    return { W, H, scale, laneH, yTop, yBot, xc, half, pitch, carLen, carW,
+             stopX: xc.map(x => x - half - 4), stopYEB: yTop - 4, stopYWB: yBot + 4 };
+  }
+  function capacity(g, ap, light) {                        // how far back a queue can be drawn
+    if (ap === 0) return g.stopX[light] - (light === 0 ? 2 : g.xc[light - 1] + g.half + 3) - g.carLen;
+    return (isEB(light) ? g.stopYEB : g.H - g.stopYWB) - g.carLen - 2;
+  }
+  function approachLength(g, ap, light) {                  // distance at which an entering car appears
+    if (ap === 0) return g.stopX[0] + g.carLen;
+    return (isEB(light) ? g.stopYEB : g.H - g.stopYWB) + g.carLen;
+  }
+  function placeCar(g, ap, light, lane, d, em) {           // d = distance behind the stop line (px)
+    if (ap === 0) return { kind: 0, front: g.stopX[light] - d, lane, em, light };
+    return isEB(light) ? { kind: 1, front: g.stopYEB - d, lane, em, light }
+                       : { kind: 2, front: g.stopYWB + d, lane, em, light };
+  }
+
+  function streetLayout(R, t, g) {
+    const cars = [], queued = new Map(), incoming = new Map(), overflow = new Map();
+    const hi = countAtMost(R.start, t + 120), lo = firstAtLeast(R.start, t - R.maxDur - 120);
+    const T = R.T;
+    for (let i = lo; i < hi; i++) {
+      const o = R.off[i], hops = (R.off[i + 1] - o) >> 1, lastRelease = T[o + 2 * hops - 1];
+      const px = R.speed[i] * g.scale;                     // this car's speed in pixels per second
+      if (t >= lastRelease) {                              // through its last light: drive off screen
+        const e = (t - lastRelease) * px;
+        if (R.ap[i] === 0) {
+          if (g.stopX[N - 1] + e - g.carLen > g.W) continue;
+          cars.push({ kind: 0, front: g.stopX[N - 1] + e, lane: R.lane[i], em: R.em[i], light: N - 1 });
+        } else {
+          const k = R.k0[i], eb = isEB(k), y = eb ? g.stopYEB + e : g.stopYWB - e;
+          if (eb ? y - g.carLen > g.H : y + g.carLen < 0) continue;
+          cars.push({ kind: eb ? 1 : 2, front: y, lane: R.lane[i], em: R.em[i], light: k });
+        }
+        continue;
+      }
+      let j = 0;
+      while (t >= T[o + 2 * j + 1]) j++;                   // the light it has not crossed yet
+      const light = R.k0[i] + j, join = T[o + 2 * j], key = lanesKey(light, R.ap[i], R.lane[i]);
+      if (t >= join) {                                     // waiting in the queue
+        let list = queued.get(key);
+        if (!list) queued.set(key, list = []);
+        list.push({ i, release: T[o + 2 * j + 1] });
+        continue;
+      }
+      let d, reach;
+      if (j === 0) {                                       // entering the corridor
+        reach = approachLength(g, R.ap[i], light);
+        d = (join - t) * px;
+        if (d > reach) continue;
+      } else {                                             // between two lights
+        const left = T[o + 2 * j - 1];
+        reach = g.stopX[light] - g.stopX[light - 1];
+        d = (join - t) / Math.max(join - left, 1e-6) * reach;
+      }
+      let list = incoming.get(key);
+      if (!list) incoming.set(key, list = []);
+      list.push({ i, d, reach });
+    }
+    const keys = new Set([...queued.keys(), ...incoming.keys()]);
+    for (const key of keys) {
+      const light = key >> 3, ap = (key >> 2) & 1, lane = key & 3, cap = capacity(g, ap, light);
+      // Queue order = the order the simulation released them (shows HeapSort reordering too).
+      const queue = (queued.get(key) || []).sort((a, b) => a.release - b.release);
+      let glide = 0;
+      const rel = R.releases.get(key);
+      if (rel) {
+        const c = countAtMost(rel, t);
+        if (c > 0 && t - rel[c - 1] < MOVE_UP_S) glide = g.pitch * (1 - (t - rel[c - 1]) / MOVE_UP_S);
+      }
+      let hidden = 0;
+      for (let s = 0; s < queue.length; s++) {
+        const d = s * g.pitch + glide;
+        if (d > cap) { hidden += queue.length - s; break; }
+        cars.push(placeCar(g, ap, light, lane, d, R.em[queue[s].i]));
+      }
+      // Moving cars stop behind the queue (and behind each other) instead of overlapping it.
+      // A car held up behind a queue that already overflows the block joins the +N count.
+      const moving = (incoming.get(key) || []).sort((a, b) => a.d - b.d);
+      const queueEnd = queue.length * g.pitch + glide, spilled = queueEnd > cap;
+      let behind = queueEnd;
+      for (const car of moving) {
+        const d = Math.max(car.d, behind);
+        behind = d + g.pitch;
+        if (d > car.d && (spilled || d > car.reach)) { hidden++; continue; }
+        cars.push(placeCar(g, ap, light, lane, d, R.em[car.i]));
+      }
+      if (hidden) overflow.set(light * 2 + ap, (overflow.get(light * 2 + ap) || 0) + hidden);
+    }
+    return { cars, overflow };
+  }
+
+  function drawStreet(p, R, t, wall) {
+    const ctx = p.ctx, g = p.g, W = g.W, H = g.H;
+    ctx.fillStyle = th.ground;
+    ctx.fillRect(0, 0, W, H);
+    // road surface
+    ctx.fillStyle = th.asphalt;
+    ctx.fillRect(0, g.yTop - 1, W, g.yBot - g.yTop + 2);
+    for (let k = 0; k < N; k++) ctx.fillRect(g.xc[k] - g.half - 1, 0, 2 * g.half + 2, H);
+    // lane markings, skipping the intersections
+    ctx.strokeStyle = th.lane;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([6, 7]);
+    ctx.beginPath();
+    const gaps = [0, ...g.xc.flatMap(x => [x - g.half - 1, x + g.half + 1]), W];
+    for (let l = 1; l < G.main_lanes; l++) {
+      const y = Math.round(g.yTop + g.laneH * l) + 0.5;
+      for (let s = 0; s < gaps.length; s += 2) { ctx.moveTo(gaps[s], y); ctx.lineTo(gaps[s + 1], y); }
+    }
+    for (let k = 0; k < N; k++) {
+      const x = Math.round(g.xc[k]) + 0.5;
+      ctx.moveTo(x, 0); ctx.lineTo(x, g.yTop - 1);
+      ctx.moveTo(x, g.yBot + 1); ctx.lineTo(x, H);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // cars
+    const { cars, overflow } = streetLayout(R, t, g);
+    const flashOn = !reduceMotion.matches && state.playing ? Math.floor(wall / 180) % 2 === 0 : true;
+    ctx.fillStyle = th.car;
+    const evs = [];
+    for (const c of cars) {
+      if (c.em) { evs.push(c); continue; }
+      const r = carRect(g, c);
+      ctx.fillRect(r[0], r[1], r[2], r[3]);
+    }
+    for (const c of evs) {                               // emergency vehicles: bigger, red, flashing
+      const r = carRect(g, c), cx = r[0] + r[2] / 2, cy = r[1] + r[3] / 2;
+      const w = c.kind === 0 ? r[2] * 1.5 : r[2] + 2, h = c.kind === 0 ? r[3] + 2 : r[3] * 1.5;
+      ctx.globalAlpha = 0.3;
+      ctx.fillStyle = th.ev;
+      ctx.beginPath(); ctx.arc(cx, cy, Math.max(w, h) + 6, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.fillRect(cx - w / 2, cy - h / 2, w, h);
+      ctx.fillStyle = flashOn ? th.evFlash : '#ffffff';
+      ctx.fillRect(cx - 1.5, cy - 1.5, 3, 3);
+    }
+
+    // signals: the stop line takes the colour of its approach's signal
+    const colour = { go: th.go, caution: th.caution, stop: th.stop };
+    for (let k = 0; k < N; k++) {
+      const s = signalAt(R, k, t);
+      ctx.fillStyle = colour[s[0]];
+      ctx.fillRect(g.stopX[k], g.yTop, 3, g.yBot - g.yTop);
+      ctx.fillStyle = colour[s[1]];
+      ctx.fillRect(g.xc[k] - g.half, isEB(k) ? g.stopYEB : g.stopYWB - 3, 2 * g.half, 3);
+      if (preemptingAt(R, k, t)) {
+        const pulse = reduceMotion.matches || !state.playing ? 1 : 0.55 + 0.45 * Math.abs(Math.sin(wall / 260));
+        ctx.globalAlpha = pulse;
+        ctx.strokeStyle = th.ev;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(g.xc[k] - g.half - 7, g.yTop - 7, 2 * g.half + 14, g.yBot - g.yTop + 14);
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    // labels
+    const small = W < 900;
+    ctx.font = `600 11px ${th.font}`;
+    ctx.textBaseline = 'alphabetic';
+    for (let k = 0; k < N; k++) {
+      ctx.fillStyle = th.ink2;
+      ctx.textAlign = 'left';
+      ctx.fillText(small ? `L${k + 1}` : `Light ${k + 1}`, g.xc[k] + g.half + 5, g.yBot + 14);
+      ctx.fillStyle = th.muted;
+      ctx.textAlign = 'right';
+      const eb = isEB(k);
+      ctx.fillText(eb ? 'EB ↓' : 'WB ↑', g.xc[k] - g.half - 5, eb ? 12 : H - 5);
+    }
+    ctx.textAlign = 'left';
+    ctx.fillStyle = th.ink2;
+    if (g.xc[0] - g.half > 150) ctx.fillText('Avenue, northbound →', 8, g.yBot + 14);
+    ctx.font = `600 11px ${getComputedStyle(document.documentElement).getPropertyValue('--font-num')}`;
+    for (const [code, count] of overflow) {
+      const light = code >> 1, ap = code & 1;
+      ctx.fillStyle = th.ink;
+      if (ap === 0) {
+        const x = (light === 0 ? 2 : g.xc[light - 1] + g.half + 3) + 2;
+        ctx.fillText(`+${count}`, x, g.yTop - 6);
+      } else {
+        ctx.fillText(`+${count}`, g.xc[light] + g.half + 5, isEB(light) ? 12 : H - 5);
+      }
+    }
+  }
+
+  function carRect(g, c) {
+    if (c.kind === 0) return [c.front - g.carLen, g.yTop + g.laneH * (c.lane + 0.5) - g.carW / 2, g.carLen, g.carW];
+    const cx = g.xc[c.light] - g.half + g.laneH * (c.lane + 0.5);
+    return [cx - g.carW / 2, c.kind === 1 ? c.front - g.carLen : c.front, g.carW, g.carLen];
+  }
+
+  // ------------------------------------------------------------------ time-space view
+  function timeSpaceGeometry(W, H) {
+    const left = 64, right = 16, topPad = 24, bottom = 24;
+    const plotW = W - left - right, plotH = H - topPad - bottom;
+    const lowM = -APPROACH_M * 0.6, highM = END_M + EXIT_M * 0.6;
+    return { W, H, left, right, topPad, bottom, plotW, plotH,
+             y: m => topPad + plotH * (1 - (m - lowM) / (highM - lowM)) };
+  }
+
+  function drawTimeSpace(p, R, t) {
+    const ctx = p.ctx, g = p.g, W = g.W, H = g.H, t0 = t - TS_SPAN;
+    const x = tt => g.left + (tt - t0) / TS_SPAN * g.plotW;
+    ctx.fillStyle = th.panel;
+    ctx.fillRect(0, 0, W, H);
+    // minute grid
+    const clock0 = state.scenario.clock_start_s;
+    ctx.font = `600 11px ${th.font}`;
+    ctx.textAlign = 'center';
+    ctx.strokeStyle = th.rule;
+    ctx.lineWidth = 1;
+    for (let m = Math.ceil((clock0 + t0) / 60) * 60 - clock0; m <= t; m += 60) {
+      const gx = Math.round(x(m)) + 0.5;
+      ctx.beginPath(); ctx.moveTo(gx, g.topPad); ctx.lineTo(gx, H - g.bottom); ctx.stroke();
+      ctx.fillStyle = th.muted;
+      ctx.fillText(clockText(clock0 + m, false), gx, H - 8);
+    }
+    // trajectories of avenue cars, clipped to the plot
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(g.left, g.topPad, g.plotW, g.plotH);
+    ctx.clip();
+    const T = R.T, hi = countAtMost(R.start, t), lo = firstAtLeast(R.start, t0 - R.maxDur - 60);
+    const path = (i) => {
+      const o = R.off[i], hops = (R.off[i + 1] - o) >> 1, sp = R.speed[i];
+      ctx.moveTo(x(T[o] - APPROACH_M / sp), g.y(-APPROACH_M));
+      for (let j = 0; j < hops; j++) {
+        const y = g.y(LIGHT_M[R.k0[i] + j]);
+        ctx.lineTo(x(T[o + 2 * j]), y);
+        ctx.lineTo(x(T[o + 2 * j + 1]), y);
+      }
+      ctx.lineTo(x(T[o + 2 * hops - 1] + EXIT_M / sp), g.y(END_M + EXIT_M));
+    };
+    ctx.strokeStyle = th.carLine;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    const evs = [];
+    for (let i = lo; i < hi; i++) {
+      if (R.ap[i] !== 0 || R.last[i] + 20 < t0) continue;
+      if (R.em[i]) { evs.push(i); continue; }
+      path(i);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = th.ev;
+    ctx.lineWidth = 2.5;
+    for (const i of evs) { ctx.beginPath(); path(i); ctx.stroke(); }
+    ctx.restore();
+    // signal strips on top: the avenue's signal at each light
+    const colour = [th.go, th.stop];
+    for (let k = 0; k < N; k++) {
+      const y = g.y(LIGHT_M[k]);
+      ctx.fillStyle = th.ink2;
+      ctx.textAlign = 'right';
+      ctx.fillText(`Light ${k + 1}`, g.left - 10, y + 4);
+      const s = R.signals[k];
+      const strip = (a, b, c) => { ctx.fillStyle = c; ctx.fillRect(x(a), y - 3, x(b) - x(a), 6); };
+      for (let i = Math.max(0, countAtMost(s.t, t0) - 1); i < s.t.length && s.t[i] <= t; i++) {
+        const a = Math.max(s.t[i], t0), b = Math.min(i + 1 < s.t.length ? s.t[i + 1] : t, t);
+        if (b <= a) continue;
+        const code = s.c[i];
+        if (code < 2) { strip(a, b, colour[code]); continue; }
+        const before = i > 0 ? s.c[i - 1] : 0, amberEnd = s.t[i] + AMBER_S;
+        if (before === 0 && amberEnd > a) {
+          strip(a, Math.min(b, amberEnd), th.caution);
+          if (b > amberEnd) strip(amberEnd, b, th.stop);
+        } else strip(a, b, th.stop);
+      }
+      for (const span of R.preempt[k]) {
+        if (span[1] < t0 || span[0] > t) continue;
+        ctx.fillStyle = th.ev;
+        ctx.fillRect(x(Math.max(span[0], t0)), y + 4, x(Math.min(span[1], t)) - x(Math.max(span[0], t0)), 3);
+      }
+    }
+    // "now" edge
+    ctx.strokeStyle = th.ink2;
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(g.left + g.plotW + 0.5, g.topPad - 4); ctx.lineTo(g.left + g.plotW + 0.5, H - g.bottom); ctx.stroke();
+    ctx.fillStyle = th.ink2;
+    ctx.textAlign = 'right';
+    ctx.fillText('now', g.left + g.plotW - 4, 15);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = th.muted;
+    ctx.fillText('Avenue cars only. Time runs left to right, distance up the avenue; flat lines are cars waiting.', g.left, 15);
+  }
+
+  // ------------------------------------------------------------------ panels
+  function makePanel(root, which) {
+    const stats = {};
+    root.querySelectorAll('[data-stat]').forEach(el => { stats[el.dataset.stat] = el; });
+    const canvas = root.querySelector('canvas');
+    return { root, which, canvas, ctx: canvas.getContext('2d'), select: root.querySelector('select'),
+             swatch: root.querySelector('.swatch'), stats, g: null };
+  }
+  const panels = [makePanel($('#panel-a'), 'a'), makePanel($('#panel-b'), 'b')];
+
+  function sizePanel(p) {
+    const H = state.view === 'street' ? 196 : 260;
+    p.canvas.style.height = H + 'px';
+    const W = Math.max(280, p.canvas.clientWidth);
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    p.canvas.width = Math.round(W * dpr);
+    p.canvas.height = Math.round(H * dpr);
+    p.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    p.g = state.view === 'street' ? streetGeometry(W, H) : timeSpaceGeometry(W, H);
+  }
+
+  function updateStats(p, R, t) {
+    const c = countAtMost(R.doneT, t);
+    p.stats.avg.textContent = c ? (R.doneSum[c] / c).toFixed(1) + ' s' : '–';
+    p.stats.through.textContent = c.toLocaleString('en-US');
+    const second = Math.min(R.waiting.length - 1, Math.max(0, Math.floor(t)));
+    p.stats.queued.textContent = R.waiting[second].toLocaleString('en-US');
+    const e = countAtMost(R.evT, t);
+    p.stats.ev.textContent = e ? (R.evSum[e] / e).toFixed(1) + ' s' : '–';
+  }
+
+  // ------------------------------------------------------------------ timeline chart
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const svg = $('#tl'), tip = $('#tip');
+  let chart = null;
+  function el(name, attrs, parent) {
+    const node = document.createElementNS(SVG_NS, name);
+    for (const k in attrs) node.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(node);
+    return node;
+  }
+  function niceStep(max) {
+    const raw = max / 4, p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
+    return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
+  }
+
+  function renderTimeline() {
+    const sc = state.scenario, dur = sc.duration_s;
+    const series = [{ name: state.a, R: getRun(sc, state.a) }, { name: state.b, R: getRun(sc, state.b) }];
+    const W = Math.max(300, svg.clientWidth), H = 170;
+    const narrow = W < 700;
+    const m = { l: 42, r: narrow ? 14 : 168, t: 16, b: 24 };
+    let peak = 1;
+    for (const s of series) for (const v of s.R.waiting) peak = Math.max(peak, v);
+    const step = niceStep(peak), top = Math.ceil(peak / step) * step;
+    const x = tt => m.l + tt / dur * (W - m.l - m.r);
+    const y = v => H - m.b - v / top * (H - m.t - m.b);
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    svg.replaceChildren();
+    const grid = el('g', {}, svg);
+    for (let v = 0; v <= top + 1e-9; v += step) {
+      el('line', { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), style: `stroke: var(${v === 0 ? '--axis' : '--rule'})` }, grid);
+      const label = el('text', { x: m.l - 8, y: y(v) + 4, 'text-anchor': 'end', style: 'fill: var(--muted); font: 600 11px var(--font-num)' }, grid);
+      label.textContent = v.toLocaleString('en-US');
+    }
+    for (let tt = 0; tt <= dur; tt += 300) {
+      const label = el('text', { x: x(tt), y: H - 6, 'text-anchor': tt === 0 ? 'start' : tt === dur ? 'end' : 'middle', style: 'fill: var(--muted); font: 600 11px var(--font-ui)' }, grid);
+      label.textContent = clockText(sc.clock_start_s + tt, false);
+    }
+    // emergency vehicles entering the corridor (same cars in every run)
+    const marks = el('g', {}, svg);
+    const R0 = series[0].R;
+    for (const i of R0.evArrivals) {
+      const tt = R0.start[i];
+      if (tt > dur) continue;
+      const tri = el('path', { d: `M${x(tt) - 5} ${m.t - 10} h10 l-5 8 z`, style: 'fill: var(--ev); cursor: pointer' }, marks);
+      const where = R0.ap[i] === 0 ? 'enters the avenue at light 1' : `waits on the cross street at light ${R0.k0[i] + 1}`;
+      el('title', {}, tri).textContent = `Emergency vehicle ${where}, ${clockText(sc.clock_start_s + tt, true)}`;
+      tri.addEventListener('click', e => { e.stopPropagation(); seek(Math.max(0, tt - 20)); });
+    }
+    const ends = [];
+    for (const s of series) {
+      let d = '';
+      const w = s.R.waiting;
+      for (let i = 0; i < w.length; i++) d += (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(w[i]).toFixed(1);
+      el('path', { d, style: `fill: none; stroke: var(${COLOR_VAR[s.name]}); stroke-width: 2; stroke-linejoin: round` }, svg);
+      ends.push({ name: s.name, y: y(w[w.length - 1]) });
+    }
+    if (!narrow) {                       // direct labels at the line ends, nudged apart
+      ends.sort((a, b) => a.y - b.y);
+      if (ends.length === 2 && ends[1].y - ends[0].y < 15) {
+        const mid = (ends[0].y + ends[1].y) / 2;
+        ends[0].y = mid - 7.5; ends[1].y = mid + 7.5;
+      }
+      for (const e of ends) {
+        const label = el('text', { x: W - m.r + 8, y: e.y + 4, style: 'fill: var(--ink-2); font: 600 12px var(--font-ui)' }, svg);
+        label.textContent = e.name;
+      }
+    }
+    const playhead = el('line', { y1: m.t - 2, y2: H - m.b, style: 'stroke: var(--ink); stroke-width: 1.5' }, svg);
+    const cross = el('line', { y1: m.t - 2, y2: H - m.b, style: 'stroke: var(--ink-2); stroke-dasharray: 3 3', visibility: 'hidden' }, svg);
+    const hit = el('rect', { x: m.l, y: m.t - 2, width: W - m.l - m.r, height: H - m.t - m.b + 2, fill: 'transparent' }, svg);
+    marks.parentNode.appendChild(marks);           // keep the clickable markers above the hit area
+    chart = { x, playhead, cross, hit, m, W, dur, series };
+    const timeAt = clientX => {
+      const box = svg.getBoundingClientRect();
+      const px = (clientX - box.left) * (W / box.width);
+      return Math.max(0, Math.min(dur, (px - m.l) / (W - m.l - m.r) * dur));
+    };
+    hit.addEventListener('pointermove', e => {
+      const tt = timeAt(e.clientX), sec = Math.min(dur - 1, Math.floor(tt));
+      cross.setAttribute('x1', x(tt)); cross.setAttribute('x2', x(tt)); cross.setAttribute('visibility', 'visible');
+      tip.hidden = false;
+      tip.replaceChildren();
+      const head = document.createElement('div');
+      head.textContent = clockText(sc.clock_start_s + sec, true);
+      tip.appendChild(head);
+      for (const s of series) {
+        const line = document.createElement('div');
+        const sw = document.createElement('span');
+        sw.style.cssText = `display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle;background:var(${COLOR_VAR[s.name]})`;
+        const value = document.createElement('b');
+        value.textContent = s.R.waiting[sec].toLocaleString('en-US');
+        line.append(sw, value, ` queued · ${s.name}`);
+        tip.appendChild(line);
+      }
+      const box = svg.getBoundingClientRect(), host = svg.parentNode.getBoundingClientRect();
+      const left = box.left - host.left + x(tt) * (box.width / W);
+      tip.style.top = (box.top - host.top + 8) + 'px';
+      const tipW = tip.offsetWidth;
+      tip.style.left = Math.max(4, Math.min(host.width - tipW - 4, left + 14 + tipW > host.width ? left - tipW - 14 : left + 14)) + 'px';
+    });
+    hit.addEventListener('pointerleave', () => { cross.setAttribute('visibility', 'hidden'); tip.hidden = true; });
+    hit.addEventListener('click', e => seek(timeAt(e.clientX)));
+    $('#legend').replaceChildren(...series.map(s => {
+      const span = document.createElement('span');
+      span.style.setProperty('--swatch', `var(${COLOR_VAR[s.name]})`);
+      span.textContent = s.name;
+      return span;
+    }), (() => { const span = document.createElement('span'); span.className = 'ev-key'; span.textContent = 'emergency vehicle arrives'; return span; })());
+  }
+
+  // ------------------------------------------------------------------ text
+  function updateHeadline() {
+    const sc = state.scenario, A = getRun(sc, state.a).summary, B = getRun(sc, state.b).summary;
+    const box = $('#headline');
+    box.replaceChildren();
+    const who = name => {
+      const span = document.createElement('span');
+      span.className = 'who';
+      span.style.setProperty('--swatch', `var(${COLOR_VAR[name]})`);
+      span.textContent = name;
+      return span;
+    };
+    const bold = text => { const b = document.createElement('b'); b.textContent = text; return b; };
+    const range = `${clockText(sc.clock_start_s, false)}–${clockText(sc.clock_start_s + sc.duration_s, false)}`;
+    box.append(`The ${A.arrivals.toLocaleString('en-US')} cars that arrived ${range} waited `, bold(`${A.avg_wait_s.toFixed(1)} s`),
+               ' on average with ', who(state.a), ' and ', bold(`${B.avg_wait_s.toFixed(1)} s`), ' with ', who(state.b));
+    if (state.a !== state.b && A.avg_wait_s > 0) {
+      const change = Math.round((B.avg_wait_s - A.avg_wait_s) / A.avg_wait_s * 100);
+      box.append(change === 0 ? ', about the same.' : `: ${Math.abs(change)}% ${change < 0 ? 'less' : 'more'}.`);
+    } else box.append('.');
+    if (A.emergency_vehicles > 0 && A.emergency_avg_wait_s != null && B.emergency_avg_wait_s != null) {
+      const many = A.emergency_vehicles > 1;
+      box.append(` The ${A.emergency_vehicles} emergency vehicle${many ? 's' : ''} in this window waited `,
+                 bold(`${A.emergency_avg_wait_s.toFixed(1)} s`), ' vs ', bold(`${B.emergency_avg_wait_s.toFixed(1)} s`), '.');
+    }
+  }
+
+  function updateScenarioNote() {
+    const sc = state.scenario;
+    $('#scenario-note').textContent = `${sc.day_label}. ${sc.description}`;
+  }
+
+  // ------------------------------------------------------------------ drawing loop
+  let raf = 0, lastTick = 0;
+  function draw(wall) {
+    const sc = state.scenario, t = state.t;
+    panels.forEach(p => {
+      const name = p.which === 'a' ? state.a : state.b, R = getRun(sc, name);
+      if (state.view === 'street') drawStreet(p, R, t, wall); else drawTimeSpace(p, R, t);
+      updateStats(p, R, t);
+    });
+    $('#clock').textContent = clockText(sc.clock_start_s + t, true);
+    const scrub = $('#scrub');
+    if (document.activeElement !== scrub) scrub.value = Math.round(t);
+    if (chart) {
+      const px = chart.x(t);
+      chart.playhead.setAttribute('x1', px); chart.playhead.setAttribute('x2', px);
+    }
+  }
+  function loop(now) {
+    const dt = lastTick ? Math.min(0.1, (now - lastTick) / 1000) : 0;
+    lastTick = now;
+    if (state.playing) {
+      state.t = Math.min(state.scenario.duration_s, state.t + dt * state.speed);
+      if (state.t >= state.scenario.duration_s) setPlaying(false);
+    }
+    draw(now);
+    raf = state.playing ? requestAnimationFrame(loop) : 0;
+  }
+  function redraw() { if (!raf) draw(performance.now()); }
+  function seek(t) { state.t = Math.max(0, Math.min(state.scenario.duration_s, t)); redraw(); }
+  function setPlaying(on) {
+    if (on && state.t >= state.scenario.duration_s) state.t = 0;
+    state.playing = on;
+    const btn = $('#play');
+    btn.textContent = on ? 'Pause' : (state.t >= state.scenario.duration_s ? 'Replay' : 'Play');
+    btn.setAttribute('aria-pressed', String(on));
+    if (on && !raf) { lastTick = 0; raf = requestAnimationFrame(loop); }
+    if (!on) redraw();
+  }
+
+  // ------------------------------------------------------------------ controls
+  function segmented(container, items, current, onPick) {
+    container.replaceChildren(...items.map(item => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = item.label;
+      b.setAttribute('aria-pressed', String(item.value === current));
+      b.addEventListener('click', () => {
+        container.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+        onPick(item.value);
+      });
+      return b;
+    }));
+  }
+  function setScenario(sc) {
+    state.scenario = sc;
+    state.t = 0;
+    try { history.replaceState(null, '', '#' + sc.id); } catch (e) { /* hash is optional */ }
+    updateScenarioNote(); updateHeadline(); renderTimeline();
+    $('#scrub').max = sc.duration_s;
+    if (state.playing) setPlaying(true); else setPlaying(false);
+  }
+  function setController(which, name) {
+    state[which] = name;
+    const p = panels.find(x => x.which === which);
+    p.swatch.style.setProperty('--swatch', `var(${COLOR_VAR[name]})`);
+    p.select.value = name;
+    updateHeadline(); renderTimeline(); redraw();
+  }
+  function nextEmergency() {
+    const R = getRun(state.scenario, state.b);
+    const times = R.evArrivals.map(i => R.start[i]).sort((a, b) => a - b);
+    if (!times.length) return;
+    const next = times.find(tt => tt - 20 > state.t + 1) ?? times[0];
+    if (state.speed > 4) {
+      state.speed = 4;
+      $('#speeds').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.textContent === '4×')));
+    }
+    seek(Math.max(0, next - 20));
+  }
+
+  segmented($('#scenarios'), scenarios.map(s => ({ label: s.title, value: s })), state.scenario, setScenario);
+  segmented($('#speeds'), SPEEDS.map(s => ({ label: s + '×', value: s })), state.speed, v => { state.speed = v; });
+  segmented($('#views'), [{ label: 'Street', value: 'street' }, { label: 'Time-space', value: 'timespace' }], state.view,
+            v => { state.view = v; panels.forEach(sizePanel); redraw(); });
+  for (const p of panels) {
+    for (const name of DATA.controllers) {
+      const opt = document.createElement('option');
+      opt.value = name; opt.textContent = name;
+      p.select.appendChild(opt);
+    }
+    p.select.addEventListener('change', () => setController(p.which, p.select.value));
+  }
+  $('#play').addEventListener('click', () => setPlaying(!state.playing));
+  $('#scrub').addEventListener('input', e => seek(Number(e.target.value)));
+  $('#next-ev').addEventListener('click', nextEmergency);
+  document.addEventListener('keydown', e => {
+    const tag = (e.target && e.target.tagName) || '';
+    if (tag === 'SELECT' || tag === 'TEXTAREA' || (tag === 'INPUT' && e.target.type !== 'range') || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === ' ' && tag !== 'BUTTON') { e.preventDefault(); setPlaying(!state.playing); }
+    else if (e.key === 'ArrowRight' && tag !== 'INPUT') { e.preventDefault(); seek(state.t + (e.shiftKey ? 60 : 10)); }
+    else if (e.key === 'ArrowLeft' && tag !== 'INPUT') { e.preventDefault(); seek(state.t - (e.shiftKey ? 60 : 10)); }
+    else if (e.key === 'e' || e.key === 'E') nextEmergency();
+  });
+  window.addEventListener('hashchange', () => {
+    const sc = scenarios.find(s => '#' + s.id === location.hash);
+    if (sc && sc !== state.scenario) {
+      $('#scenarios').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.textContent === sc.title)));
+      setScenario(sc);
+    }
+  });
+
+  // theme changes (system setting or the viewer's toggle)
+  const onTheme = () => { readTheme(); redraw(); };
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', onTheme);
+  new MutationObserver(onTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(onTheme);
+
+  const onResize = () => { panels.forEach(sizePanel); renderTimeline(); redraw(); };
+  if (window.ResizeObserver) {
+    let pending = 0;
+    new ResizeObserver(() => { cancelAnimationFrame(pending); pending = requestAnimationFrame(onResize); }).observe($('.page'));
+  } else window.addEventListener('resize', onResize);
+
+  $('#data-note').textContent = `Recorded with seed ${DATA.seed} from the Monte Carlo dataset, ` +
+    `${DATA.controllers.length} controllers × ${scenarios.length} scenarios, ` +
+    `${scenarios[0].duration_s / 60} minutes each.`;
+
+  // first frame: a realistic still at the start of the window
+  readTheme();
+  panels.forEach(p => {
+    const name = p.which === 'a' ? state.a : state.b;
+    p.select.value = name;
+    p.swatch.style.setProperty('--swatch', `var(${COLOR_VAR[name]})`);
+    sizePanel(p);
+  });
+  $('#scrub').max = state.scenario.duration_s;
+  updateScenarioNote(); updateHeadline(); renderTimeline();
+  redraw();
+  // A small handle for scripted checks and for presenting from the browser console.
+  window.corridorVisualizer = {
+    seek, play: () => setPlaying(true), pause: () => setPlaying(false),
+    view(v) { $('#views').querySelectorAll('button')[v === 'timespace' ? 1 : 0].click(); },
+    scenario(id) { const b = [...$('#scenarios').querySelectorAll('button')][scenarios.findIndex(s => s.id === id)]; if (b) b.click(); },
+  };
+})();
+</script>
+</body>
+</html>

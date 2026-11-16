@@ -1,0 +1,13 @@
+raw_rows: 42756
+raw_roadway_names: 1276
+exact_duplicates_dropped: 6
+fractional_cells_rounded: 8
+empty_rows_dropped: 4
+clean_roadway_names: 663
+clean_rows: 42746
+partial_day_rows_kept_and_flagged: 255
+duplicate_key_rows_flagged: 338
+segments: 1956
+first_date: 2012-01-08
+last_date: 2021-05-09
+vehicles_counted: 451037027

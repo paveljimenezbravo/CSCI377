@@ -3,11 +3,14 @@
 **CSCI 377** · Yinson Tso, Pavel Jimenez-Bravo
 
 This is a Python simulation of a 5-light avenue corridor. It compares a fixed-timing
-baseline against an adaptive controller built from the three algorithms in the project PDF:
-HeapSort lane ordering, greedy phase allocation with green-wave offsets, and emergency
-preemption from a min-heap. Traffic demand comes from **real NYC DOT counts**. The
-1,000,000 vehicle records the project calls for are produced from those counts by
-**Monte Carlo simulation**.
+baseline against adaptive controllers built from the algorithms in the project PDF:
+HeapSort lane ordering, greedy phase allocation, and green-wave offsets. The separate
+visualizer compares HeapSort, QuickSort, and Timsort on identical traffic. Horizontal emergency
+vehicles stay in the avenue's center lane; queued cars move aside, and traffic signals keep
+their normal timing while intersecting cars yield.
+Traffic demand comes from **real NYC DOT counts**. The 1,000,000 vehicle records the project
+calls for are produced from
+those counts by **Monte Carlo simulation**.
 
 ## Quick start
 
@@ -16,8 +19,8 @@ pip install -r requirements.txt
 python build_dataset.py      # ~20 s  download NYC data, clean it, generate 1,000,000 vehicles
 python run_demo.py           # ~45 s  CORE DEMO: corridor simulation, 4 controllers, stress test
 python run_benchmarks.py     # ~2.5 min  FULL SUITE: the PDF's benchmark table (--quick: under a minute)
-python run_visualizer.py     # ~10 s  VISUALIZER: replays fixed vs adaptive side by side in your browser
-python -m unittest discover -s tests -v    # 13 correctness tests
+python run_visualizer.py     # ~10 s  VISUALIZER: compares HeapSort, QuickSort, and Timsort
+python -m unittest discover -s tests -v    # correctness tests
 ```
 
 Needs Python 3.10 or newer (built and tested on 3.14). Every script runs from any folder.
@@ -31,7 +34,7 @@ CSC 377 PROJECT/
 ├── build_dataset.py        <- builds data/ (download -> clean -> Monte Carlo)
 ├── run_demo.py             <- CORE DEMO   (simulation + throughput / wait vs baseline)
 ├── run_benchmarks.py       <- FULL SUITE  (insert / delete / search / sort, N up to 1,000,000)
-├── run_visualizer.py       <- VISUALIZER  (records the simulation, opens visualizer/index.html)
+├── run_visualizer.py       <- VISUALIZER  (compares sorting algorithms, records the simulation)
 ├── corridor/               <- the shared Python package
 │   ├── config.py           every tunable number and file path, in one place
 │   ├── data_pipeline.py    download + clean the NYC counts
@@ -71,29 +74,35 @@ The code is split so the team can decide what to present. Both levels share the
 
 `python run_visualizer.py` takes about 10 seconds, then opens `visualizer/index.html` in your
 browser. Two corridors, one above the other, replay the simulation second by second with
-exactly the same cars, so any difference you see comes from the signal controller.
+exactly the same cars and adaptive green-wave signal logic. Choose HeapSort, QuickSort, or
+Timsort for each corridor. They produce the same priority order, so wait and throughput
+results should match; the **Sort CPU** stat compares time spent sorting lane queues.
 
 - **Three 30-minute scenarios:** the evening rush (Wednesday 5:00-5:30 pm, the busiest half
   hour in the dataset), the 1.5x stress test from `run_demo.py`, and a quiet night (2:00-2:30 am).
-- **Any two controllers.** The defaults are the fixed baseline and adaptive + green wave.
-- **Street view:** cars queue at each light, every stop line shows its signal, and a red ring
-  marks a light that is preempting for an emergency vehicle.
+- **Any two sorting algorithms.** HeapSort and QuickSort are selected by default; Timsort is
+  also available.
+- **Street view:** signals follow their normal timing, emergency crossings do not change the
+  signal display, queued cars visibly move over from the center lane, and horizontal emergency
+  vehicles stay in that lane through the corridor. Other traffic waits while an emergency
+  clears the intersection, including when it crosses on red.
 - **Time-space view:** the standard traffic-engineering picture of a green wave. Each line is one
   avenue car, with time left to right and distance up the avenue. Flat stretches are cars
   stopped at a red light.
 - **Live numbers** under each corridor (average wait, cars queued, trips finished, emergency
-  wait), and a chart of queued cars for both controllers. Click the chart to jump in time.
+  wait, lane changes, and sorting CPU time), and a chart of queued cars for both algorithms.
+  Click the chart to jump in time.
 - Shortcuts: Space play/pause, arrows 10 s, Shift + arrows 1 min, E next emergency vehicle.
 
 **It replays; it doesn't re-simulate.** `run_corridor(..., recorder=...)` writes down every queue
-join, release and signal change (`corridor/trace.py`), and the page only draws those recordings.
-Two tests check that a recording matches its simulation: the waits add up, no vehicle ever
-crosses on red, and every lane keeps the 2 s saturation headway. The folder works offline;
+join, release, lane change, and signal change (`corridor/trace.py`), and the page only draws those
+recordings. Tests check that a recording matches its simulation, including lane changes; ordinary
+traffic stops on red and yields during emergency crossings, and each lane keeps the 2 s saturation
+headway. The folder works offline;
 without internet the page falls back to the system font.
 
-In the evening-rush window, the 2,332 cars that arrived waited 61.3 s on average under the fixed
-baseline and 26.8 s under adaptive + green wave (56% less). The 5 emergency vehicles in that
-window waited 60.7 s and 2.5 s.
+The four-controller comparison and its reported results are produced by `run_demo.py`; the
+visualizer isolates the sorting algorithms under the same adaptive, green-wave signal strategy.
 
 ## Where each part of the PDF lives
 
@@ -107,7 +116,7 @@ window waited 60.7 s and 2.5 s.
 | Timsort | `sorting.timsort` (`list.sort`, the same algorithm as `sorted`) |
 | Greedy phase allocation (vehicle count x mean wait) | `controllers.AdaptiveController._decide` |
 | Green-wave offsets, delta_t = distance / target speed | `AdaptiveController._notify_downstream` and `add_window`; `green_wave_offsets()` for the fixed plan |
-| Emergency preemption (min-heap by ETA, O(1) root check per tick) | `queues.EmergencyHeap` + the top of `AdaptiveController.update` |
+| Emergency ETA tracking (min-heap) | `queues.EmergencyHeap`; adaptive signal preemption is disabled |
 | Fixed-timing baseline | `controllers.FixedTimeController` |
 | Throughput and average queue wait | `simulation._metrics` |
 | Insert / delete / search / sort benchmark table | `corridor/benchmarks.py`, `run_benchmarks.py` |
@@ -139,21 +148,23 @@ segment ID and date of the real count behind it. Full details are in **`data/REA
 - **1-second ticks.** A lane with a green releases one vehicle every 2 s (1,800 per hour, the
   standard saturation flow). Every phase change costs 4 s of yellow plus all-red.
 - Avenue vehicles drive light to light at their own speed. A vehicle's **wait** is its total
-  time queued at red lights.
+  time queued, including time spent yielding to emergency vehicles.
 
-**The four controllers compared:**
+**The four signal controllers compared by `run_demo.py`:**
 
 | Controller | What it does |
 |---|---|
 | Fixed (baseline) | 90-second plan (54 s avenue / 28 s cross). The lights are not coordinated. This is the PDF's baseline |
 | Fixed + green wave | Same plan, offset by delta_t = distance / 25 mph so a platoon rides a wave of greens |
-| Adaptive (greedy only) | Greedy phases + HeapSort lanes + emergency preemption + gap-out |
+| Adaptive (greedy only) | Greedy phases + HeapSort lanes + gap-out |
 | Adaptive + green wave | Everything above, plus green-wave coordination. This is the PDF's controller |
 
 **How the adaptive controller decides,** once per second:
 
-1. **Emergency preemption.** Peek at the root of the min-heap (O(1)). If an emergency vehicle
-   is 20 s or less away, give its approach the green and hold it until the vehicle passes.
+1. **Emergency response.** Horizontal emergencies use the avenue's center lane at every
+   intersection. Queued cars move into an adjacent lane to clear it; the emergency waits for
+   the lane change to finish, then can cross on red. Intersecting traffic yields; nonconflicting
+   traffic continues on green. Signals keep their normal cycle and are not preempted.
 2. **Gap-out.** End a green early once its queue is empty and the 8 s minimum has been
    served, unless an announced platoon is passing through at that moment.
 3. **Greedy choice at each cycle boundary.** Give the green to the approach with the larger
@@ -166,51 +177,51 @@ segment ID and date of the real count behind it. Full details are in **`data/REA
 5. **HeapSort lanes.** Whenever a lane gets a green, its waiting vehicles are re-sorted by
    priority = wait so far + a 300 s emergency weight.
 
-## Results from this build
+## Updated results
 
-All numbers below come from `python run_demo.py` (seeded, so they are reproducible).
+These results were regenerated with `python run_demo.py` after requiring horizontal emergency
+vehicles to use the avenue's center lane, adding lane-clearance waits and red-light crossings,
+and keeping signals on their normal schedule while traffic yields.
+The CSVs and charts
+in `results/demo/` contain the full-precision values.
 
 **All 1,000,000 vehicles (14.3 simulated days)**
 
 | Controller | Avg wait (s) | Avenue (s) | Cross st. (s) | 95th pct wait (s) | Avenue stops (of 5) | Emergency wait (s) | Vehicles / hour |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Fixed (baseline) | 49.9 | 89.4 | 26.1 | 123 | 3.89 | 48.2 | 2,915 |
-| Fixed + green wave | 25.4 | 24.4 | 26.1 | 59 | 1.85 | 25.3 | 2,915 |
-| Adaptive (greedy only) | 20.0 | 39.0 | 8.5 | 59 | 3.50 | 1.7 | 2,915 |
-| **Adaptive + green wave** | **18.8** | 24.2 | 15.6 | **46** | 2.70 | **1.6** | 2,915 |
+| Fixed (baseline) | 50.5 | 90.9 | 26.1 | 125 | 3.91 | 5.2 | 2,915 |
+| Fixed + green wave | 25.8 | 25.4 | 26.1 | 60 | 1.93 | 5.1 | 2,915 |
+| Adaptive (greedy only) | 20.2 | 39.7 | 8.5 | 60 | 3.56 | 5.3 | 2,915 |
+| **Adaptive + green wave** | **18.9** | 24.4 | 15.6 | **46** | 2.76 | **5.4** | 2,915 |
 
 **Stress test: evening rush (3-7 pm) at 1.5x real demand (26,870 vehicles)**
 
 | Controller | Avg wait (s) | Avenue (s) | Cross st. (s) | 95th pct wait (s) | Avenue stops (of 5) | Emergency wait (s) | Vehicles / hour |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Fixed (baseline) | 89.4 | 108.1 | 78.3 | 225 | 4.64 | 86.2 | 6,658 |
-| Fixed + green wave | 68.6 | 51.1 | 78.9 | 226 | 3.36 | 60.8 | 6,665 |
-| Adaptive (greedy only) | 59.5 | 110.5 | 29.4 | 183 | 4.49 | 2.1 | 6,678 |
-| **Adaptive + green wave** | **51.3** | 68.9 | 40.9 | **123** | 3.54 | **2.0** | **6,683** |
+| Fixed (baseline) | 108.5 | 119.1 | 102.3 | 344 | 4.66 | 5.7 | 6,650 |
+| Fixed + green wave | 87.8 | 60.9 | 103.7 | 346 | 3.63 | 5.6 | 6,657 |
+| Adaptive (greedy only) | 62.0 | 116.6 | 29.8 | 182 | 4.60 | 5.5 | 6,679 |
+| **Adaptive + green wave** | **53.6** | 75.3 | 40.7 | **129** | 3.71 | **5.4** | **6,682** |
 
 **What the results say**
 
-1. **Adaptive + green wave cuts the average wait by 62%** (49.9 s to 18.8 s) and
-   emergency-vehicle wait by **97%** (48.2 s to 1.6 s).
+1. **Adaptive + green wave cuts the average wait by 63%** (50.5 s to 18.9 s).
+   In the full-demand run, emergency wait ranges from 5.1 to 5.4 s across controllers.
+   Lane-clearance time is included; emergencies still bypass red after cars move out of the way.
 2. **Each half of the controller fixes a different problem.** The green wave helps the
-   avenue: even the fixed plan's avenue wait falls from 89 s to 24 s. Greedy allocation
-   helps the cross streets (26 s to 8.5 s) but leaves the avenue at 39 s. Combining them
+   avenue: even the fixed plan's avenue wait falls from 90.9 s to 25.4 s. Greedy allocation
+   helps the cross streets (26.1 s to 8.5 s) but leaves the avenue at 39.7 s. Combining them
    gives the best overall result.
 3. **There's a trade-off.** Adding the green wave to the adaptive controller raises the
    cross-street wait from 8.5 s to 15.6 s, in exchange for cutting the avenue wait from
-   39.0 s to 24.2 s.
+   39.7 s to 24.4 s.
 4. **Throughput only differs when the road is near capacity.** A controller can only move
-   the cars that show up. At 1.5x rush-hour demand, adaptive control cuts the wait by 43%
-   and moves 0.4% more vehicles.
-5. **Above capacity, nothing saves you.** This came from extra runs beyond the demo; try
-   `python run_demo.py --stress-scale 2.5`. At 2x demand, every controller builds queues
-   of about 1,000 cars. At 2.5x, the adaptive controller moves about 3% *fewer* vehicles per
-   hour than fixed timing (8,060 vs 8,314). That's because the 90 s starvation guard forces
-   near-50/50 splits once every queue is long. It's a good thing to discuss and a possible
-   improvement.
+   the cars that show up. At 1.5x rush-hour demand, adaptive + green wave cuts the wait by
+   51% and moves 0.5% more vehicles. Try `python run_demo.py --stress-scale 2.5` to explore
+   behavior beyond the updated 1.5x stress test.
 
 **Sorting preview** (`results/demo/sort_preview.csv`, 100,000 real records): HeapSort
-266.7 ms, QuickSort 176.1 ms, Timsort 23.9 ms. Timings vary a little from run to run.
+296.3 ms, QuickSort 166.6 ms, Timsort 25.7 ms. Timings vary a little from run to run.
 
 ## Benchmark results (`run_benchmarks.py`)
 
@@ -302,8 +313,12 @@ is the median of 5 randomized trials on real records from the dataset. Raw numbe
   `data/README.md` and set in `corridor/config.py`.
 - **No turning traffic, no acceleration, unlimited queue space** (no spill-back into the
   previous intersection).
-- **Priority lanes let an emergency vehicle move to the front of its lane.** In reality,
-  cars pull over.
+- **Emergency yielding is simplified.** Horizontal emergencies use the avenue's center lane
+  from each intersection to the next. Queued cars in that lane move to a neighboring lane;
+  cars already in transit on that lane move aside as well. The emergency waits for those lane
+  changes before moving through; intersecting traffic holds while nonconflicting traffic
+  follows its green. Signals keep their normal state. Cross-street emergencies keep their
+  assigned lane.
 - **1-second ticks:** each wait can include up to 1 s of rounding. That's the same for every
   controller.
 - **Timsort runs in C, while our HeapSort and QuickSort are pure Python.** Compare growth

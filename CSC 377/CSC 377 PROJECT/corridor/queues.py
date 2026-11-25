@@ -8,6 +8,7 @@ EmergencyHeap  binary min-heap of approaching emergency vehicles keyed by
                ETA; the controller peeks at the root every tick (PDF algorithm 3)
 """
 import heapq
+import time
 from collections import deque
 
 from .config import EMERGENCY_WEIGHT_S
@@ -29,8 +30,17 @@ class FifoLane:
     def push(self, vehicle, now):
         self.queue.append(vehicle)
 
+    def push_emergency(self, vehicle, now):
+        index = 0
+        while index < len(self.queue) and self.queue[index].emergency:
+            index += 1
+        self.queue.insert(index, vehicle)
+
     def pop(self):
         return self.queue.popleft()
+
+    def remove(self, vehicle):
+        self.queue.remove(vehicle)
 
     def reorder(self, now):
         """A FIFO lane never re-orders."""
@@ -44,17 +54,25 @@ class FifoLane:
 
 
 class PriorityLane(FifoLane):
-    """A lane whose waiting vehicles are re-ordered by priority with HeapSort."""
+    """A lane whose waiting vehicles are re-ordered by priority."""
 
-    __slots__ = ()
+    __slots__ = ("sorter", "sorting_time_s")
+
+    def __init__(self, sorter=heapsort):
+        super().__init__()
+        self.sorter = sorter
+        self.sorting_time_s = 0.0
 
     def push(self, vehicle, now):
         self.queue.append(vehicle)
         if vehicle.emergency:           # an emergency vehicle moves up immediately
             self.reorder(now)
 
+    def push_emergency(self, vehicle, now):
+        self.push(vehicle, now)
+
     def reorder(self, now):
-        """Sort the waiting vehicles, highest priority first, using HeapSort.
+        """Sort the waiting vehicles, highest priority first, with the selected algorithm.
 
         priority = seconds waited so far (+ EMERGENCY_WEIGHT_S for emergency vehicles)
 
@@ -67,7 +85,9 @@ class PriorityLane(FifoLane):
             return
         keyed = [(-(now - v.queued_at + (EMERGENCY_WEIGHT_S if v.emergency else 0.0)), v.vid, v)
                  for v in self.queue]
-        heapsort(keyed)
+        started = time.perf_counter()
+        self.sorter(keyed)
+        self.sorting_time_s += time.perf_counter() - started
         self.queue = deque(item[2] for item in keyed)
 
 

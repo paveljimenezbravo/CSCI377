@@ -6,8 +6,8 @@ FixedTimeController   the PDF's baseline - a 90-second plan that ignores traffic
 AdaptiveController    the project's controller:
                         * greedy phase allocation by weighted queue length   (algorithm 2)
                         * green-wave offsets  delta_t = distance / target speed (algorithm 2)
-                        * emergency preemption from a min-heap keyed by ETA   (algorithm 3)
-                        * lanes re-ordered with HeapSort when they get green  (algorithm 1)
+                        * optional emergency preemption from a min-heap keyed by ETA
+                        * priority lanes sorted with the selected algorithm (HeapSort by default)
 
 A controller is attached to one Intersection, and the simulation calls its
 update(t) once per simulated second. update() sets intersection.signal to
@@ -64,7 +64,7 @@ class FixedTimeController:
 
 
 class AdaptiveController:
-    """Greedy phase allocation + green-wave coordination + emergency preemption.
+    """Greedy phase allocation + green-wave coordination; preemption is opt-in.
 
     Green wave, in plain words: when this light gives the avenue a green, it
     tells the next light "about N cars will reach you delta_t seconds from now
@@ -76,7 +76,7 @@ class AdaptiveController:
 
     uses_priority_lanes = True
 
-    def __init__(self, green_wave=True, preemption=True):
+    def __init__(self, green_wave=True, preemption=False):
         self.green_wave = green_wave
         self.preemption = preemption
         self.x = None
@@ -215,7 +215,7 @@ class AdaptiveController:
         self.phase = self.next_phase
         self.green_start = t
         self.green_until = t + self.next_duration
-        self.x.reorder(self.phase, t)          # algorithm 1: HeapSort the lanes getting green
+        self.x.reorder(self.phase, t)          # Algorithm 1: sort priority lanes before discharge
         if self.phase == MAIN:
             self._notify_downstream(t, self.next_duration, self.next_platoon)
 

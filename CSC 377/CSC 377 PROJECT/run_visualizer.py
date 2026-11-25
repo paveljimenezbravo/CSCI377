@@ -1,12 +1,14 @@
 """
-VISUALIZER: watch the corridor run, fixed timing next to adaptive control.
+VISUALIZER: compare lane-priority sorting algorithms in one traffic simulation.
 
   1. take three 30-minute windows of traffic
          Evening rush     real weekday demand, 5:00-5:30 pm (the busiest half hour in the dataset)
          Rush hour x1.5   the run_demo.py stress test, 5:00-5:30 pm
          Late night       real weekday demand, 2:00-2:30 am
-  2. run all four controllers on exactly the same vehicles, recording every queue
-     join, release and signal change (corridor/trace.py)
+  2. run HeapSort, QuickSort, and Timsort with the same adaptive green-wave
+     controller and exactly the same vehicles, recording queue joins, lane changes,
+     releases, and signal changes (corridor/trace.py). Horizontal emergencies use
+     the center lane; cars yield while signals follow their normal timing.
   3. write visualizer/trace.js and open visualizer/index.html in the browser
 
 The page only replays these recordings, so what you watch is exactly the
@@ -35,7 +37,7 @@ OUT_DIR = config.PROJECT_ROOT / "visualizer"
 TRACE_JS = OUT_DIR / "trace.js"
 PAGE = OUT_DIR / "index.html"
 WINDOW_S = 30 * 60
-LOOKAHEAD_S = 300     # arrivals just after the window still steer the lights (emergency preemption)
+LOOKAHEAD_S = 300     # arrivals just after the window still affect adaptive queue-based timing
 
 # (id, title, what it shows, day in vehicles_1M.csv or None for the stress test, start hour)
 SCENARIOS = (
@@ -89,14 +91,15 @@ def main():
                                   log=print)
         for name, run in runs.items():
             s = run["summary"]
-            print(f"      {name:<24} average wait {s['avg_wait_s']:>6.1f} s for the "
-                  f"{s['arrivals']:,} vehicles arriving in the window")
+            print(f"      {name:<10} sorting {s['sorting_time_ms']:>7.1f} ms; "
+                  f"average wait {s['avg_wait_s']:>6.1f} s; "
+                  f"{s['yielding_lane_changes']:,} lane changes")
         scenarios.append({"id": sid, "title": title, "description": description,
                           "day_label": label, "clock_start_s": hour * 3600,
                           "duration_s": WINDOW_S, "runs": runs})
 
     payload = {"generated_by": "run_visualizer.py", "seed": config.MC_SEED,
-               "geometry": trace.geometry(), "controllers": list(simulation.CONTROLLERS),
+               "geometry": trace.geometry(), "sorting_algorithms": list(simulation.SORTING_ALGORITHMS),
                "scenarios": scenarios}
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     with open(TRACE_JS, "w", encoding="utf-8") as handle:

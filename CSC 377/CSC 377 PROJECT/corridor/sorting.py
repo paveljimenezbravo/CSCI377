@@ -82,3 +82,10 @@ def timsort(a):
     stable. list.sort() is the in-place twin of sorted(): same algorithm.
     """
     a.sort()
+
+
+SORTING_ALGORITHMS = {
+    "HeapSort": heapsort,
+    "QuickSort": quicksort,
+    "Timsort": timsort,
+}

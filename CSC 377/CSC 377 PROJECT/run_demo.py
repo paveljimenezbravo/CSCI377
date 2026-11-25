@@ -5,7 +5,7 @@ CORE DEMO: the corridor simulation from the project PDF, start to finish.
   2. run every vehicle (1,000,000 = about two simulated weeks) through four controllers:
          Fixed (baseline)        90-second plan, lights not coordinated   <- the PDF's baseline
          Fixed + green wave      same plan, offsets = distance / 25 mph
-         Adaptive (greedy only)  greedy phases + HeapSort lanes + emergency preemption
+         Adaptive (greedy only)  greedy phases + HeapSort lanes + gap-out
          Adaptive + green wave   all of the above + green-wave offsets     <- the PDF's controller
   3. stress test: the evening rush (3-7 pm) at 1.5x real demand
   4. sort real dataset records by priority: HeapSort vs QuickSort vs Timsort

@@ -33,10 +33,9 @@
   --stop: #d03b3b;
   --ev: #e0403f;
   --ev-flash: #3987e5;
-  --c-fixed: #2a78d6;
-  --c-fixed-gw: #eb6834;
-  --c-adaptive: #1baf7a;
-  --c-adaptive-gw: #eda100;
+  --c-heap: #2a78d6;
+  --c-quick: #eb6834;
+  --c-tim: #1baf7a;
   --font-ui: "Overpass", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-num: "Overpass Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
 }
@@ -45,7 +44,7 @@
     --bg: #0e0f0f; --panel: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #9b9991;
     --rule: #2c2c2a; --axis: #45453f; --focus: #3987e5; --ground: #141515; --asphalt: #2e3033;
     --lane-mark: rgba(255, 255, 255, 0.3); --car: #e6e6e1; --car-line: rgba(195, 194, 183, 0.45);
-    --sign: #0a7556; --c-fixed: #3987e5; --c-fixed-gw: #d95926; --c-adaptive: #199e70; --c-adaptive-gw: #c98500;
+    --sign: #0a7556; --c-heap: #3987e5; --c-quick: #d95926; --c-tim: #199e70;
     color-scheme: dark;
   }
 }
@@ -53,7 +52,7 @@
   --bg: #0e0f0f; --panel: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #9b9991;
   --rule: #2c2c2a; --axis: #45453f; --focus: #3987e5; --ground: #141515; --asphalt: #2e3033;
   --lane-mark: rgba(255, 255, 255, 0.3); --car: #e6e6e1; --car-line: rgba(195, 194, 183, 0.45);
-  --sign: #0a7556; --c-fixed: #3987e5; --c-fixed-gw: #d95926; --c-adaptive: #199e70; --c-adaptive-gw: #c98500;
+  --sign: #0a7556; --c-heap: #3987e5; --c-quick: #d95926; --c-tim: #199e70;
   color-scheme: dark;
 }
 
@@ -135,6 +134,7 @@ canvas.road { display: block; width: 100%; max-width: 100%; height: 196px; backg
   content: ""; display: inline-block; width: 16px; height: 3px; border-radius: 2px;
   background: var(--swatch); vertical-align: middle; margin-right: 6px;
 }
+.legend .dashed::before { background: repeating-linear-gradient(to right, var(--swatch) 0 5px, transparent 5px 8px); }
 .legend .ev-key::before { width: 0; height: 0; border-radius: 0; background: none; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 7px solid var(--ev); }
 #tl { display: block; width: 100%; max-width: 100%; height: 170px; margin-top: 6px; cursor: crosshair; }
 .tip {
@@ -150,6 +150,12 @@ canvas.road { display: block; width: 100%; max-width: 100%; height: 196px; backg
 .key ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 7px; }
 .key li { display: flex; gap: 10px; align-items: flex-start; }
 .key p { margin: 0 0 7px; max-width: 70ch; }
+.sorting-guide { border-top: 1px solid var(--rule); padding-top: 14px; color: var(--ink-2); }
+.sorting-guide h2 { margin: 0 0 7px; color: var(--ink); font-size: 16px; }
+.sorting-guide > p { margin: 0 0 12px; max-width: 100ch; font-size: 13.5px; }
+.sort-explanations { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px 24px; }
+.sort-explanations h3 { margin: 0 0 4px; color: var(--ink); font-size: 14px; }
+.sort-explanations p { margin: 0; font-size: 13.5px; }
 .glyph { flex: none; width: 34px; height: 18px; border-radius: 4px; background: var(--asphalt); position: relative; margin-top: 1px; }
 .glyph i { position: absolute; display: block; }
 kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; color: var(--ink); }
@@ -170,8 +176,8 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
       <p>5 lights &middot; 250 m apart &middot; northbound</p>
     </div>
     <div class="masthead-text">
-      <p class="eyebrow">CSCI 377 &middot; Adaptive Traffic Corridor with Green-Wave Coordination</p>
-      <p class="lede">Watch the Python simulation replayed second by second. Both corridors get exactly the same cars from the Monte Carlo dataset, so any difference comes from the signal controller.</p>
+      <p class="eyebrow">CSCI 377 &middot; Traffic-Corridor Sorting Algorithms</p>
+      <p class="lede">Compare HeapSort, QuickSort, and Timsort on the same traffic and signal strategy. Signals keep normal timing; intersecting cars yield while emergency vehicles may cross on red. Horizontal emergencies stay in the avenue's center lane.</p>
     </div>
   </header>
 
@@ -197,12 +203,14 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
 
   <section class="corridor" id="panel-a" aria-label="Top corridor">
     <div class="corridor-head">
-      <div class="picker"><span class="swatch"></span><select id="select-a" aria-label="Controller for the top corridor"></select></div>
+      <div class="picker"><span class="swatch"></span><select id="select-a" aria-label="Sorting algorithm for the top corridor"></select></div>
       <div class="stats">
-        <div class="stat" title="Average total wait at red lights of the trips that finished since the window began"><span class="label">Avg wait, finished trips</span><b data-stat="avg">&ndash;</b></div>
+        <div class="stat" title="Average total time queued, including yielding to emergency vehicles, for trips that finished since the window began"><span class="label">Avg wait, finished trips</span><b data-stat="avg">&ndash;</b></div>
         <div class="stat" title="Cars queued at a stop line anywhere in the corridor right now"><span class="label">In queues now</span><b data-stat="queued">&ndash;</b></div>
         <div class="stat" title="Trips that left the corridor since the window began"><span class="label">Trips finished</span><b data-stat="through">&ndash;</b></div>
         <div class="stat" title="Average wait of the emergency vehicles that finished since the window began"><span class="label">Emergency avg wait</span><b data-stat="ev">&ndash;</b></div>
+        <div class="stat" title="Vehicles that changed to a neighboring lane to yield to an emergency vehicle"><span class="label">Cars moved over</span><b data-stat="yield">&ndash;</b></div>
+        <div class="stat" title="Accumulated CPU time spent sorting lane queues in this simulation run"><span class="label">Sort CPU</span><b data-stat="sort">&ndash;</b></div>
       </div>
     </div>
     <canvas class="road" role="img" aria-label="Top corridor: five traffic lights with cars queuing and moving"></canvas>
@@ -210,12 +218,14 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
 
   <section class="corridor" id="panel-b" aria-label="Bottom corridor">
     <div class="corridor-head">
-      <div class="picker"><span class="swatch"></span><select id="select-b" aria-label="Controller for the bottom corridor"></select></div>
+      <div class="picker"><span class="swatch"></span><select id="select-b" aria-label="Sorting algorithm for the bottom corridor"></select></div>
       <div class="stats">
-        <div class="stat" title="Average total wait at red lights of the trips that finished since the window began"><span class="label">Avg wait, finished trips</span><b data-stat="avg">&ndash;</b></div>
+        <div class="stat" title="Average total time queued, including yielding to emergency vehicles, for trips that finished since the window began"><span class="label">Avg wait, finished trips</span><b data-stat="avg">&ndash;</b></div>
         <div class="stat" title="Cars queued at a stop line anywhere in the corridor right now"><span class="label">In queues now</span><b data-stat="queued">&ndash;</b></div>
         <div class="stat" title="Trips that left the corridor since the window began"><span class="label">Trips finished</span><b data-stat="through">&ndash;</b></div>
         <div class="stat" title="Average wait of the emergency vehicles that finished since the window began"><span class="label">Emergency avg wait</span><b data-stat="ev">&ndash;</b></div>
+        <div class="stat" title="Vehicles that changed to a neighboring lane to yield to an emergency vehicle"><span class="label">Cars moved over</span><b data-stat="yield">&ndash;</b></div>
+        <div class="stat" title="Accumulated CPU time spent sorting lane queues in this simulation run"><span class="label">Sort CPU</span><b data-stat="sort">&ndash;</b></div>
       </div>
     </div>
     <canvas class="road" role="img" aria-label="Bottom corridor: five traffic lights with cars queuing and moving"></canvas>
@@ -225,11 +235,11 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
     <div class="timeline-head">
       <div>
         <h2>Cars in queues across the corridor</h2>
-        <p>Click anywhere on the chart to jump to that moment.</p>
+        <p>Click to jump to a moment. The second algorithm is dashed so matching queue curves remain visible.</p>
       </div>
       <div class="legend" id="legend"></div>
     </div>
-    <svg id="tl" role="img" aria-label="Line chart of cars in queues over the half hour for the two selected controllers"></svg>
+    <svg id="tl" role="img" aria-label="Line chart of cars in queues over the half hour for the two selected sorting algorithms"></svg>
     <div class="tip" id="tip" hidden></div>
   </section>
 
@@ -239,15 +249,17 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
       <ul>
         <li><span class="glyph"><i style="left:8px;top:6px;width:9px;height:6px;background:var(--car)"></i><i style="left:20px;top:6px;width:9px;height:6px;background:var(--car)"></i></span><span>A car from the Monte Carlo dataset, driving at its own speed.</span></li>
         <li><span class="glyph"><i style="left:12px;top:5px;width:11px;height:8px;background:var(--ev);border-radius:2px"></i><i style="left:16px;top:7px;width:3px;height:4px;background:var(--ev-flash)"></i></span><span>Emergency vehicle (0.2% of traffic), with flashing lights.</span></li>
-        <li><span class="glyph"><i style="left:7px;top:3px;width:3px;height:12px;background:var(--go)"></i><i style="left:16px;top:3px;width:3px;height:12px;background:var(--caution)"></i><i style="left:25px;top:3px;width:3px;height:12px;background:var(--stop)"></i></span><span>Stop line colour is the signal for that approach. Yellow plus all-red lasts 4 s, and nobody moves.</span></li>
-        <li><span class="glyph" style="background:transparent;border:2px solid var(--ev)"></span><span>Red ring: the light is holding a green for an approaching emergency vehicle (preemption).</span></li>
+        <li><span class="glyph"><i style="left:7px;top:3px;width:3px;height:12px;background:var(--go)"></i><i style="left:16px;top:3px;width:3px;height:12px;background:var(--caution)"></i><i style="left:25px;top:3px;width:3px;height:12px;background:var(--stop)"></i></span><span>Stop-line colour follows the signal system. Intersecting cars yield while the emergency crosses; the signal itself does not change.</span></li>
+        <li><span class="glyph"><i style="left:7px;top:6px;width:9px;height:6px;background:var(--car)"></i><i style="left:19px;top:6px;width:9px;height:6px;background:var(--car);transform:translateY(-5px)"></i></span><span>Cars move into an adjacent lane to clear the emergency vehicle's lane.</span></li>
+        <li><span class="glyph"><i style="left:12px;top:5px;width:11px;height:8px;background:var(--ev);border-radius:2px"></i></span><span>Horizontal emergency vehicles use the center lane. Cars there move aside; intersecting traffic yields, while nonconflicting traffic can continue on green.</span></li>
         <li><span class="glyph" style="background:transparent;color:var(--ink-2);font:600 12px/18px var(--font-num);text-align:center">+12</span><span>More cars queued than fit on screen.</span></li>
       </ul>
     </div>
     <div>
       <h3>How to read it</h3>
-      <p>Nothing here is simulated in the browser. Both corridors replay recordings of <code>corridor/simulation.py</code>, made by <code>run_visualizer.py</code>, for exactly the same vehicles.</p>
-      <p>In the time-space view each line is one avenue car: time runs left to right over the last 4 minutes, distance runs up the avenue. Flat stretches are cars stopped at a light. In a green wave, lines run straight through the green bars.</p>
+      <p>Nothing here is simulated in the browser. Both corridors replay recordings of <code>corridor/simulation.py</code>, made by <code>run_visualizer.py</code>, for exactly the same vehicles and adaptive green-wave signal logic. Only the lane-priority sorting algorithm differs.</p>
+      <p>All three sorts apply the same priority score to each green lane: time spent waiting plus a 300-second emergency bonus, with vehicle ID as the tie-breaker. Higher-priority cars cross first. Since all three methods produce the same order, they preserve the same traffic outcomes; the Sort CPU stat shows their different computational cost. Emergency routing and yielding are independent of lane sorting.</p>
+      <p>In the time-space view each line is one avenue car: time runs left to right over the last 4 minutes, distance runs up the avenue. Flat stretches are cars stopped at a red light or yielding to an emergency. In a green wave, lines run straight through the green bars.</p>
       <p>Shortcuts: <kbd>Space</kbd> play or pause, <kbd>&larr;</kbd> <kbd>&rarr;</kbd> 10 s, <kbd>Shift</kbd> + arrows 1 min, <kbd>E</kbd> next emergency vehicle.</p>
     </div>
     <div>
@@ -255,6 +267,24 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
       <p>The model has no acceleration, so cars start and stop at full speed; queued cars glide forward only to make the picture readable.</p>
       <p>Queues have unlimited room in the model. Cars that would back up past the previous light are counted in the +N label instead of drawn.</p>
       <p id="data-note"></p>
+    </div>
+  </section>
+  <section class="sorting-guide" aria-labelledby="sorting-guide-title">
+    <h2 id="sorting-guide-title">Sorting methods and their effect on the simulation</h2>
+    <p>When a lane gets green, the selected algorithm orders its queue by priority score (time waiting plus a 300-second emergency bonus), then vehicle ID. That order determines which car crosses next. All three methods produce the same order, so traffic metrics stay the same; their measured effect is the CPU time required to sort. Emergency vehicles independently stay in the avenue's center lane while queued cars yield.</p>
+    <div class="sort-explanations">
+      <article>
+        <h3>HeapSort</h3>
+        <p>Builds a heap, then repeatedly removes the highest-priority item in O(n log n) time. It determines the next-car order in every green lane; the Sort CPU stat shows the time spent ordering the queue.</p>
+      </article>
+      <article>
+        <h3>QuickSort</h3>
+        <p>Partitions cars around a pivot and sorts each side. It averages O(n log n), with an O(n²) worst case. It selects the same next-car order as HeapSort here, so only the queue-sorting CPU time differs.</p>
+      </article>
+      <article>
+        <h3>Timsort</h3>
+        <p>Python's stable, adaptive sort; it uses existing order and is O(n) on already sorted data, with O(n log n) worst-case time. It selects the same next-car order, often reducing sorting time on partially ordered queues.</p>
+      </article>
     </div>
   </section>
 </div>
@@ -281,12 +311,10 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
   const END_M = LIGHT_M[N - 1];
   const APPROACH_M = 170, EXIT_M = 110;   // road drawn before light 1 and after light 5
   const MOVE_UP_S = 1.2;                  // display only: how long a queued car takes to move up
+  const LANE_CHANGE_S = G.lane_change_s ?? 1.5;
   const AMBER_S = 3;                      // of the 4 s clearance, show yellow first, then all-red
   const TS_SPAN = 240;                    // time-space view: seconds of history shown
-  const COLOR_VAR = {
-    'Fixed (baseline)': '--c-fixed', 'Fixed + green wave': '--c-fixed-gw',
-    'Adaptive (greedy only)': '--c-adaptive', 'Adaptive + green wave': '--c-adaptive-gw',
-  };
+  const COLOR_VAR = { HeapSort: '--c-heap', QuickSort: '--c-quick', Timsort: '--c-tim' };
   const SPEEDS = [1, 4, 10, 30];
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -323,6 +351,8 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
   function prepareRun(raw) {
     const V = raw.vehicles, n = V.length;
     const ap = new Uint8Array(n), lane = new Uint8Array(n), em = new Uint8Array(n), k0 = new Uint8Array(n);
+    const hopLanes = new Array(n), laneChanges = new Array(n), laneChangeTimes = [];
+    const yielding = new Map();
     const speed = new Float32Array(n), wait = new Float32Array(n), off = new Int32Array(n + 1);
     let total = 0;
     for (let i = 0; i < n; i++) total += V[i][7].length;
@@ -330,7 +360,19 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
     let p = 0;
     for (let i = 0; i < n; i++) {
       const v = V[i];
-      ap[i] = v[1]; lane[i] = v[2]; em[i] = v[3]; speed[i] = Math.max(1, v[4] / 10); k0[i] = v[5]; wait[i] = v[6] / 10;
+      ap[i] = v[1];       lane[i] = v[2]; em[i] = v[3]; speed[i] = Math.max(1, v[4] / 10); k0[i] = v[5]; wait[i] = v[6] / 10;
+      hopLanes[i] = v[8] || [];
+      laneChanges[i] = (v[9] || []).map(([hop, from, to, changeT]) => {
+        const change = [hop, from, to, changeT / 10];
+        if (!em[i]) {
+          if (change[3] >= 0) laneChangeTimes.push(change[3]);
+          const key = lanesKey(k0[i] + hop, ap[i], from);
+          let intervals = yielding.get(key);
+          if (!intervals) yielding.set(key, intervals = []);
+          intervals.push([change[3], change[3] + LANE_CHANGE_S]);
+        }
+        return change;
+      });
       off[i] = p;
       for (const x of v[7]) T[p++] = x / 10;
     }
@@ -355,7 +397,7 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
     for (let i = 0; i < n; i++) {
       const hops = (off[i + 1] - off[i]) >> 1;
       for (let j = 0; j < hops; j++) {
-        const key = lanesKey(k0[i] + j, ap[i], lane[i]);
+        const key = lanesKey(k0[i] + j, ap[i], hopLanes[i][j] ?? lane[i]);
         let list = releases.get(key);
         if (!list) releases.set(key, list = []);
         list.push(T[off[i] + 2 * j + 1]);
@@ -363,11 +405,32 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
     }
     for (const [key, list] of releases) releases.set(key, Float64Array.from(list).sort());
     const signals = raw.signals.map(ch => ({ t: Float64Array.from(ch, c => c[0] / 10), c: Uint8Array.from(ch, c => c[1]) }));
-    const preempt = raw.preempt.map(spans => spans.map(s => [s[0] / 10, s[1] / 10]));
     const evArrivals = [];
     for (let i = 0; i < n; i++) if (em[i] && start[i] >= 0) evArrivals.push(i);
-    return { n, ap, lane, em, k0, speed, wait, off, T, start, last, maxDur, doneT, doneSum, evT, evSum,
-             releases, signals, preempt, evArrivals, waiting: Int32Array.from(raw.waiting), summary: raw.summary };
+    laneChangeTimes.sort((a, b) => a - b);
+    return { n, ap, lane, hopLanes, laneChanges, laneChangeTimes, yielding, em, k0, speed, wait, off, T, start, last, maxDur, doneT, doneSum, evT, evSum,
+             releases, signals, evArrivals, waiting: Int32Array.from(raw.waiting), summary: raw.summary };
+  }
+
+  function laneAt(R, i, hop, t) {
+    const changes = [];
+    for (const change of R.laneChanges[i]) {
+      if (change[0] === hop) changes.push(change);
+    }
+    if (!changes.length) {
+      const lane = R.hopLanes[i][hop] ?? R.lane[i];
+      return { lane, lanePos: lane };
+    }
+    let lane = changes[0][1];
+    for (const change of changes) {
+      if (t < change[3]) return { lane, lanePos: lane };
+      if (t < change[3] + LANE_CHANGE_S) {
+        const progress = Math.max(0, (t - change[3]) / LANE_CHANGE_S);
+        return { lane: change[2], lanePos: change[1] + (change[2] - change[1]) * progress };
+      }
+      lane = change[2];
+    }
+    return { lane, lanePos: lane };
   }
 
   function signalAt(R, k, t) {
@@ -379,11 +442,6 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
     const before = i > 0 ? s.c[i - 1] : 0, amber = t - s.t[i] < AMBER_S;
     return [amber && before === 0 ? 'caution' : 'stop', amber && before === 1 ? 'caution' : 'stop'];
   }
-  function preemptingAt(R, k, t) {
-    for (const span of R.preempt[k]) if (span[0] <= t && t < span[1]) return true;
-    return false;
-  }
-
   // ------------------------------------------------------------------ theme
   let th = {};
   function readTheme() {
@@ -398,13 +456,13 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
   // ------------------------------------------------------------------ state
   const scenarios = DATA.scenarios;
   const state = {
-    scenario: scenarios[0], a: 'Fixed (baseline)', b: 'Adaptive + green wave',
+    scenario: scenarios[0], a: 'HeapSort', b: 'QuickSort',
     t: 0, playing: false, speed: 10, view: 'street',
   };
   const fromHash = scenarios.find(s => '#' + s.id === location.hash);
   if (fromHash) state.scenario = fromHash;
-  if (!DATA.controllers.includes(state.a)) state.a = DATA.controllers[0];
-  if (!DATA.controllers.includes(state.b)) state.b = DATA.controllers[DATA.controllers.length - 1];
+  if (!DATA.sorting_algorithms.includes(state.a)) state.a = DATA.sorting_algorithms[0];
+  if (!DATA.sorting_algorithms.includes(state.b)) state.b = DATA.sorting_algorithms[1];
 
   // ------------------------------------------------------------------ street view
   function streetGeometry(W, H) {
@@ -441,23 +499,27 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
       const px = R.speed[i] * g.scale;                     // this car's speed in pixels per second
       if (t >= lastRelease) {                              // through its last light: drive off screen
         const e = (t - lastRelease) * px;
+        const lane = laneAt(R, i, hops - 1, t).lanePos;
         if (R.ap[i] === 0) {
           if (g.stopX[N - 1] + e - g.carLen > g.W) continue;
-          cars.push({ kind: 0, front: g.stopX[N - 1] + e, lane: R.lane[i], em: R.em[i], light: N - 1 });
+          cars.push({ kind: 0, front: g.stopX[N - 1] + e, lane, em: R.em[i], light: N - 1 });
         } else {
           const k = R.k0[i], eb = isEB(k), y = eb ? g.stopYEB + e : g.stopYWB - e;
           if (eb ? y - g.carLen > g.H : y + g.carLen < 0) continue;
-          cars.push({ kind: eb ? 1 : 2, front: y, lane: R.lane[i], em: R.em[i], light: k });
+          cars.push({ kind: eb ? 1 : 2, front: y, lane, em: R.em[i], light: k });
         }
         continue;
       }
       let j = 0;
       while (t >= T[o + 2 * j + 1]) j++;                   // the light it has not crossed yet
-      const light = R.k0[i] + j, join = T[o + 2 * j], key = lanesKey(light, R.ap[i], R.lane[i]);
+      const light = R.k0[i] + j, join = T[o + 2 * j];
+      const laneHop = t >= join ? j : Math.max(0, j - 1);
+      const laneState = laneAt(R, i, laneHop, t);
+      const key = lanesKey(light, R.ap[i], laneState.lane);
       if (t >= join) {                                     // waiting in the queue
         let list = queued.get(key);
         if (!list) queued.set(key, list = []);
-        list.push({ i, release: T[o + 2 * j + 1] });
+        list.push({ i, release: T[o + 2 * j + 1], lanePos: laneState.lanePos });
         continue;
       }
       let d, reach;
@@ -472,7 +534,7 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
       }
       let list = incoming.get(key);
       if (!list) incoming.set(key, list = []);
-      list.push({ i, d, reach });
+      list.push({ i, d, reach, lanePos: laneState.lanePos });
     }
     const keys = new Set([...queued.keys(), ...incoming.keys()]);
     for (const key of keys) {
@@ -487,9 +549,11 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
       }
       let hidden = 0;
       for (let s = 0; s < queue.length; s++) {
-        const d = s * g.pitch + glide;
+        const clearance = R.em[queue[s].i] &&
+          (R.yielding.get(key) || []).some(([from, until]) => from <= t && t < until);
+        const d = s * g.pitch + glide + (clearance ? g.pitch : 0);
         if (d > cap) { hidden += queue.length - s; break; }
-        cars.push(placeCar(g, ap, light, lane, d, R.em[queue[s].i]));
+        cars.push(placeCar(g, ap, light, queue[s].lanePos, d, R.em[queue[s].i]));
       }
       // Moving cars stop behind the queue (and behind each other) instead of overlapping it.
       // A car held up behind a queue that already overflows the block joins the +N count.
@@ -500,7 +564,7 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
         const d = Math.max(car.d, behind);
         behind = d + g.pitch;
         if (d > car.d && (spilled || d > car.reach)) { hidden++; continue; }
-        cars.push(placeCar(g, ap, light, lane, d, R.em[car.i]));
+        cars.push(placeCar(g, ap, light, car.lanePos, d, R.em[car.i]));
       }
       if (hidden) overflow.set(light * 2 + ap, (overflow.get(light * 2 + ap) || 0) + hidden);
     }
@@ -545,11 +609,8 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
     }
     for (const c of evs) {                               // emergency vehicles: bigger, red, flashing
       const r = carRect(g, c), cx = r[0] + r[2] / 2, cy = r[1] + r[3] / 2;
-      const w = c.kind === 0 ? r[2] * 1.5 : r[2] + 2, h = c.kind === 0 ? r[3] + 2 : r[3] * 1.5;
-      ctx.globalAlpha = 0.3;
+      const w = c.kind === 0 ? r[2] : r[2] + 1, h = c.kind === 0 ? r[3] + 1 : r[3];
       ctx.fillStyle = th.ev;
-      ctx.beginPath(); ctx.arc(cx, cy, Math.max(w, h) + 6, 0, Math.PI * 2); ctx.fill();
-      ctx.globalAlpha = 1;
       ctx.fillRect(cx - w / 2, cy - h / 2, w, h);
       ctx.fillStyle = flashOn ? th.evFlash : '#ffffff';
       ctx.fillRect(cx - 1.5, cy - 1.5, 3, 3);
@@ -563,14 +624,6 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
       ctx.fillRect(g.stopX[k], g.yTop, 3, g.yBot - g.yTop);
       ctx.fillStyle = colour[s[1]];
       ctx.fillRect(g.xc[k] - g.half, isEB(k) ? g.stopYEB : g.stopYWB - 3, 2 * g.half, 3);
-      if (preemptingAt(R, k, t)) {
-        const pulse = reduceMotion.matches || !state.playing ? 1 : 0.55 + 0.45 * Math.abs(Math.sin(wall / 260));
-        ctx.globalAlpha = pulse;
-        ctx.strokeStyle = th.ev;
-        ctx.lineWidth = 2;
-        ctx.strokeRect(g.xc[k] - g.half - 7, g.yTop - 7, 2 * g.half + 14, g.yBot - g.yTop + 14);
-        ctx.globalAlpha = 1;
-      }
     }
 
     // labels
@@ -684,11 +737,6 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
           if (b > amberEnd) strip(amberEnd, b, th.stop);
         } else strip(a, b, th.stop);
       }
-      for (const span of R.preempt[k]) {
-        if (span[1] < t0 || span[0] > t) continue;
-        ctx.fillStyle = th.ev;
-        ctx.fillRect(x(Math.max(span[0], t0)), y + 4, x(Math.min(span[1], t)) - x(Math.max(span[0], t0)), 3);
-      }
     }
     // "now" edge
     ctx.strokeStyle = th.ink2;
@@ -731,6 +779,8 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
     p.stats.queued.textContent = R.waiting[second].toLocaleString('en-US');
     const e = countAtMost(R.evT, t);
     p.stats.ev.textContent = e ? (R.evSum[e] / e).toFixed(1) + ' s' : '–';
+    p.stats.yield.textContent = countAtMost(R.laneChangeTimes, t).toLocaleString('en-US');
+    p.stats.sort.textContent = `${R.summary.sorting_time_ms.toFixed(1)} ms`;
   }
 
   // ------------------------------------------------------------------ timeline chart
@@ -783,11 +833,13 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
       tri.addEventListener('click', e => { e.stopPropagation(); seek(Math.max(0, tt - 20)); });
     }
     const ends = [];
-    for (const s of series) {
+    for (let i = 0; i < series.length; i++) {
+      const s = series[i];
       let d = '';
       const w = s.R.waiting;
       for (let i = 0; i < w.length; i++) d += (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(w[i]).toFixed(1);
-      el('path', { d, style: `fill: none; stroke: var(${COLOR_VAR[s.name]}); stroke-width: 2; stroke-linejoin: round` }, svg);
+      const dash = i === 1 ? '; stroke-dasharray: 6 4' : '';
+      el('path', { d, style: `fill: none; stroke: var(${COLOR_VAR[s.name]}); stroke-width: 2; stroke-linejoin: round${dash}` }, svg);
       ends.push({ name: s.name, y: y(w[w.length - 1]) });
     }
     if (!narrow) {                       // direct labels at the line ends, nudged apart
@@ -836,8 +888,9 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
     });
     hit.addEventListener('pointerleave', () => { cross.setAttribute('visibility', 'hidden'); tip.hidden = true; });
     hit.addEventListener('click', e => seek(timeAt(e.clientX)));
-    $('#legend').replaceChildren(...series.map(s => {
+    $('#legend').replaceChildren(...series.map((s, i) => {
       const span = document.createElement('span');
+      if (i === 1) span.className = 'dashed';
       span.style.setProperty('--swatch', `var(${COLOR_VAR[s.name]})`);
       span.textContent = s.name;
       return span;
@@ -937,7 +990,7 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
     $('#scrub').max = sc.duration_s;
     if (state.playing) setPlaying(true); else setPlaying(false);
   }
-  function setController(which, name) {
+  function setAlgorithm(which, name) {
     state[which] = name;
     const p = panels.find(x => x.which === which);
     p.swatch.style.setProperty('--swatch', `var(${COLOR_VAR[name]})`);
@@ -961,12 +1014,12 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
   segmented($('#views'), [{ label: 'Street', value: 'street' }, { label: 'Time-space', value: 'timespace' }], state.view,
             v => { state.view = v; panels.forEach(sizePanel); redraw(); });
   for (const p of panels) {
-    for (const name of DATA.controllers) {
+    for (const name of DATA.sorting_algorithms) {
       const opt = document.createElement('option');
       opt.value = name; opt.textContent = name;
       p.select.appendChild(opt);
     }
-    p.select.addEventListener('change', () => setController(p.which, p.select.value));
+    p.select.addEventListener('change', () => setAlgorithm(p.which, p.select.value));
   }
   $('#play').addEventListener('click', () => setPlaying(!state.playing));
   $('#scrub').addEventListener('input', e => seek(Number(e.target.value)));
@@ -1000,7 +1053,7 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
   } else window.addEventListener('resize', onResize);
 
   $('#data-note').textContent = `Recorded with seed ${DATA.seed} from the Monte Carlo dataset, ` +
-    `${DATA.controllers.length} controllers × ${scenarios.length} scenarios, ` +
+    `${DATA.sorting_algorithms.length} sorting algorithms × ${scenarios.length} scenarios, ` +
     `${scenarios[0].duration_s / 60} minutes each.`;
 
   // first frame: a realistic still at the start of the window

@@ -7,17 +7,20 @@ and a cross street feeds each intersection from the side. Time moves in
 
   1. vehicles reaching a stop line join their lane's queue (new arrivals from
      the Monte Carlo data, or avenue vehicles arriving from the previous light);
-  2. each intersection's controller decides who has the green;
-  3. every lane with a green light releases at most one vehicle per
+  2. avenue emergency vehicles use the center lane; ordinary vehicles move aside
+     from that lane before the emergency crosses;
+  3. each intersection's controller decides who has the green;
+  4. every lane with a green light releases at most one vehicle per
      SAT_HEADWAY_S seconds (= 1,800 vehicles per hour per lane).
 
 An avenue vehicle released at light k drives to light k+1 at its own cruising
 speed (travel time = distance / speed); cross-street vehicles leave the corridor
-once they cross. A vehicle's wait = total time spent queued at red lights.
+once they cross. Emergency vehicles may cross red after the lane-change clearance.
+A vehicle's wait is its total time queued, including time yielding to an emergency.
 
 Simplifications (also listed in README.md): no turning traffic, no acceleration
-or deceleration, and queues have unlimited room (no spill-back into the
-previous intersection).
+or deceleration, lane changes only model queued cars yielding at an intersection,
+and queues have unlimited room (no spill-back into the previous intersection).
 """
 import heapq
 import math
@@ -31,6 +34,7 @@ import pandas as pd
 from . import config as cfg
 from .controllers import CROSS, MAIN, AdaptiveController, FixedTimeController, green_wave_offsets
 from .queues import EmergencyHeap, FifoLane, PriorityLane
+from .sorting import SORTING_ALGORITHMS
 
 # Name -> function that builds the controller for intersection k.
 CONTROLLERS = {
@@ -48,7 +52,7 @@ class Vehicle:
     """One vehicle moving through the corridor (built from a Monte Carlo row)."""
 
     __slots__ = ("vid", "arrival", "entry", "approach", "lane", "speed_mps", "emergency",
-                 "regime", "queued_at", "wait", "stops", "finished")
+                 "regime", "queued_at", "wait", "stops", "finished", "emergency_ready_at")
 
     def __init__(self, vid, arrival, entry, approach, lane, speed_mph, emergency, regime):
         self.vid = vid
@@ -63,26 +67,115 @@ class Vehicle:
         self.wait = 0.0                 # total seconds queued so far
         self.stops = 0                  # lights where it waited longer than STOP_THRESHOLD_S
         self.finished = None            # time it left the corridor
+        self.emergency_ready_at = arrival
 
 
 class Intersection:
     """One signalized intersection: avenue lanes (MAIN) and cross-street lanes (CROSS)."""
 
-    def __init__(self, index, priority_lanes):
+    def __init__(self, index, priority_lanes, sorter):
         lane_type = PriorityLane if priority_lanes else FifoLane
         self.index = index
-        self.lanes = {MAIN: [lane_type() for _ in range(cfg.MAIN_LANES)],
-                      CROSS: [lane_type() for _ in range(cfg.CROSS_LANES)]}
+        lane_args = (sorter,) if priority_lanes else ()
+        self.lanes = {MAIN: [lane_type(*lane_args) for _ in range(cfg.MAIN_LANES)],
+                      CROSS: [lane_type(*lane_args) for _ in range(cfg.CROSS_LANES)]}
         self.emergency = EmergencyHeap()
         self.signal = MAIN              # approach with green right now; None during clearance
         self.max_queue = 0
+        self.yielding_lane_changes = 0
+        self.emergency_clear_until = 0
+        self.clearing_approach = None
+        self.clearing_lane = None
 
-    def enqueue(self, vehicle, at_time, now):
+    def enqueue(self, vehicle, at_time, now, recorder=None, target_lane=None):
+        route_from = None
+        if vehicle.emergency:
+            lanes = self.lanes[vehicle.approach]
+            target_index = vehicle.lane if target_lane is None else target_lane
+            if target_index != vehicle.lane:
+                route_from = vehicle.lane
+            lane = lanes[target_index]
+            has_ordinary_queue = any(not queued.emergency for queued in lane.queue)
+            clearance_at = at_time
+            if route_from is not None or has_ordinary_queue:
+                clearance_at += cfg.LANE_CHANGE_S
+            vehicle.emergency_ready_at = max(clearance_at, lane.next_release)
+            if route_from is not None:
+                vehicle.lane = target_index
+                self._yield_lane(vehicle, at_time, now, recorder, avoid_lane=route_from)
+            else:
+                self._yield_lane(vehicle, at_time, now, recorder)
+        else:
+            lane = self.lanes[vehicle.approach][vehicle.lane]
+            emergency_waiting = any(queued.emergency for queued in lane.queue)
+            emergency_crossing = (
+                self.emergency_clear_until > at_time
+                and vehicle.approach == self.clearing_approach
+                and vehicle.lane == self.clearing_lane
+            )
+            if emergency_waiting or emergency_crossing:
+                target_index = self._neighbor_lane(vehicle.approach, vehicle.lane)
+                if target_index is not None:
+                    route_from = vehicle.lane
+                    vehicle.lane = target_index
+                    for queued in lane.queue:
+                        if queued.emergency:
+                            queued.emergency_ready_at = max(
+                                queued.emergency_ready_at, at_time + cfg.LANE_CHANGE_S)
+                    self.yielding_lane_changes += 1
         vehicle.queued_at = at_time
         lane = self.lanes[vehicle.approach][vehicle.lane]
-        lane.push(vehicle, now)
+        if vehicle.emergency:
+            lane.push_emergency(vehicle, now)
+        else:
+            lane.push(vehicle, now)
         if len(lane.queue) > self.max_queue:
             self.max_queue = len(lane.queue)
+        return route_from
+
+    def _yield_lane(self, emergency, at_time, now, recorder, avoid_lane=None):
+        approach_lanes = self.lanes[emergency.approach]
+        source_index = emergency.lane
+        target_index = self._neighbor_lane(emergency.approach, source_index, avoid_lane)
+        if target_index is None:
+            return
+        source, target = approach_lanes[source_index], approach_lanes[target_index]
+        waiting = list(source.queue)
+        source.queue.clear()
+        for vehicle in waiting:
+            if vehicle.emergency:
+                source.push(vehicle, now)
+                continue
+            from_lane = vehicle.lane
+            vehicle.lane = target_index
+            target.push(vehicle, now)
+            self.yielding_lane_changes += 1
+            if recorder is not None:
+                recorder.lane_changed(vehicle, self.index, from_lane, target_index, at_time)
+        self.max_queue = max(self.max_queue, len(source.queue), len(target.queue))
+
+    def _neighbor_lane(self, approach, source_index, avoid_lane=None):
+        lanes = self.lanes[approach]
+        neighbors = [i for i in (source_index - 1, source_index + 1)
+                     if 0 <= i < len(lanes)]
+        if avoid_lane is not None and any(i != avoid_lane for i in neighbors):
+            neighbors = [i for i in neighbors if i != avoid_lane]
+        if not neighbors:
+            return None
+        return min(neighbors, key=lambda i: (len(lanes[i].queue), i))
+
+    def ready_emergency(self):
+        ready = [
+            (vehicle.queued_at, approach, lane, vehicle)
+            for approach, lanes in self.lanes.items()
+            for lane in lanes
+            for vehicle in lane.queue
+            if vehicle.emergency
+        ]
+        if not ready:
+            return None
+        _, approach, lane, vehicle = min(ready, key=lambda item: item[0])
+        return approach, lane, vehicle
 
     def reorder(self, approach, now):
         for lane in self.lanes[approach]:
@@ -113,17 +206,23 @@ def load_vehicles(path=None, start_s=0.0, end_s=86400.0):
 
 
 def run_corridor(vehicles, controller="Adaptive + green wave", start_s=None, end_s=None,
-                 drain_s=7200, recorder=None):
+                 drain_s=7200, recorder=None, sorting_algorithm="HeapSort"):
     """Simulate the corridor with one controller.
 
     vehicles  DataFrame of Monte Carlo rows (columns in SIM_COLUMNS)
     start_s / end_s  the measured window (default: the whole hours the arrivals cover)
     drain_s   extra time after end_s to let queued vehicles finish
-    recorder  optional trace.TraceRecorder: writes down every queue join, release and
-              signal change for the visualizer. It never changes the result.
+    recorder  optional trace.TraceRecorder: writes down every queue join, lane change,
+              release, and signal change for the visualizer. It never changes the result.
+    sorting_algorithm  lane-priority sort used by priority-lane controllers
     """
+    try:
+        sorter = SORTING_ALGORITHMS[sorting_algorithm]
+    except KeyError:
+        raise ValueError(f"Unknown sorting algorithm {sorting_algorithm!r}; "
+                         f"choose from {', '.join(SORTING_ALGORITHMS)}") from None
     controllers = [CONTROLLERS[controller](k) for k in range(cfg.N_INTERSECTIONS)]
-    corridor = [Intersection(k, controllers[0].uses_priority_lanes)
+    corridor = [Intersection(k, controllers[0].uses_priority_lanes, sorter)
                 for k in range(cfg.N_INTERSECTIONS)]
     for k, ctrl in enumerate(controllers):
         ctrl.attach(corridor[k])
@@ -156,52 +255,120 @@ def run_corridor(vehicles, controller="Adaptive + green wave", start_s=None, end
     pairs = list(zip(corridor, controllers))
     t = int(start_s)
     t_stop = int(end_s) + drain_s
+
+    def release(x, lane, vehicle, tick):
+        nonlocal in_system, seq
+        lane.next_release = tick + headway
+        waited = tick - vehicle.queued_at
+        vehicle.wait += waited
+        if waited > stop_threshold:
+            vehicle.stops += 1
+        if vehicle.emergency:
+            x.emergency.clear(vehicle.vid)
+        if recorder is not None:
+            recorder.released(vehicle, x.index, tick)
+        if vehicle.approach == MAIN and x.index < last:
+            eta = tick + spacing[x.index] / vehicle.speed_mps
+            heapq.heappush(transit, (eta, seq, vehicle, x.index + 1))
+            seq += 1
+            if vehicle.emergency:
+                corridor[x.index + 1].emergency.push(eta, vehicle.vid, MAIN)
+        else:
+            vehicle.finished = tick
+            in_system -= 1
+
+    def clear_center_lane_transit(emergency, now):
+        if not emergency.emergency or emergency.approach != MAIN:
+            return
+        center = cfg.MAIN_LANES // 2
+        for eta, _, vehicle, next_light in transit:
+            if eta <= now or vehicle.emergency or vehicle.approach != MAIN:
+                continue
+            if vehicle.lane != center:
+                continue
+            target = corridor[next_light]._neighbor_lane(MAIN, center)
+            if target is None:
+                continue
+            source_light = next_light - 1
+            vehicle.lane = target
+            corridor[source_light].yielding_lane_changes += 1
+            emergency.emergency_ready_at = max(
+                emergency.emergency_ready_at, now + cfg.LANE_CHANGE_S)
+            if recorder is not None:
+                recorder.lane_changed(vehicle, source_light, center, target, now,
+                                      update_hop_lane=False)
+
     while t < t_stop:
         while pending and pending[0].arrival <= t:                  # 1a. new arrivals
             v = pending.popleft()
-            corridor[v.entry].enqueue(v, v.arrival, t)
+            emergency_lane = None
+            if v.emergency and v.approach == MAIN:
+                emergency_lane = cfg.MAIN_LANES // 2
+                # Model avenue emergencies entering in the center lane, not merging through queued cars.
+                v.lane = emergency_lane
+            route_from = corridor[v.entry].enqueue(
+                v, v.arrival, t, recorder, target_lane=emergency_lane)
+            clear_center_lane_transit(v, t)
             in_system += 1
             if recorder is not None:
-                recorder.queued(v, v.entry, v.arrival)
+                recorder.queued(v, v.entry, v.arrival, lane=route_from)
+                if route_from is not None:
+                    recorder.lane_changed(v, v.entry, route_from, v.lane, v.arrival)
         while transit and transit[0][0] <= t:                       # 1b. arrivals from upstream
             eta, _, v, k = heapq.heappop(transit)
-            corridor[k].enqueue(v, eta, t)
+            emergency_lane = None
+            if v.emergency and v.approach == MAIN:
+                emergency_lane = cfg.MAIN_LANES // 2
+                v.lane = emergency_lane
+            route_from = corridor[k].enqueue(
+                v, eta, t, recorder, target_lane=emergency_lane)
+            clear_center_lane_transit(v, t)
             if recorder is not None:
-                recorder.queued(v, k, eta)
+                recorder.queued(v, k, eta, lane=route_from)
+                if route_from is not None:
+                    recorder.lane_changed(v, k, route_from, v.lane, eta)
         for x, ctrl in pairs:
             ctrl.update(t)                                          # 2. signals
             signal = x.signal
+            yielding_approach = None
+            emergency = None
+            if t < x.emergency_clear_until:
+                yielding_approach = CROSS if x.clearing_approach == MAIN else MAIN
+            else:
+                emergency = x.ready_emergency()
+            if emergency is not None:
+                emergency_approach, emergency_lane, vehicle = emergency
+                yielding_approach = CROSS if emergency_approach == MAIN else MAIN
+                if emergency_lane.next_release <= t and vehicle.emergency_ready_at <= t:
+                    emergency_lane.remove(vehicle)
+                    x.emergency_clear_until = t + cfg.EMERGENCY_CROSSING_S
+                    x.clearing_approach = emergency_approach
+                    x.clearing_lane = vehicle.lane
+                    release(x, emergency_lane, vehicle, t)
+            x.signal = signal
             if recorder is not None:
                 recorder.signal(x.index, t, signal, ctrl.preempting)
-            if signal is None:
+            if signal is None or signal == yielding_approach:
                 continue
             for lane in x.lanes[signal]:                            # 3. discharge
+                if any(vehicle.emergency for vehicle in lane.queue):
+                    continue
                 if lane.queue and lane.next_release <= t:
                     v = lane.pop()
-                    lane.next_release = t + headway
-                    waited = t - v.queued_at
-                    v.wait += waited
-                    if waited > stop_threshold:
-                        v.stops += 1
-                    if v.emergency:
-                        x.emergency.clear(v.vid)
-                    if recorder is not None:
-                        recorder.released(v, x.index, t)
-                    if v.approach == MAIN and x.index < last:
-                        eta = t + spacing[x.index] / v.speed_mps
-                        heapq.heappush(transit, (eta, seq, v, x.index + 1))
-                        seq += 1
-                        if v.emergency:
-                            corridor[x.index + 1].emergency.push(eta, v.vid, MAIN)
-                    else:
-                        v.finished = t
-                        in_system -= 1
+                    release(x, lane, v, t)
         t += 1
         if t >= end_s and in_system == 0 and not pending:
             break
 
     metrics = _metrics(fleet, corridor, controllers, start_s, end_s)
     metrics["runtime_s"] = time.perf_counter() - started
+    metrics["sorting_time_s"] = sum(
+        lane.sorting_time_s
+        for intersection in corridor
+        for approach_lanes in intersection.lanes.values()
+        for lane in approach_lanes
+        if isinstance(lane, PriorityLane)
+    )
     per_vehicle = pd.DataFrame({
         "vehicle_id": [v.vid for v in fleet],
         "approach": [v.approach for v in fleet],
@@ -241,6 +408,7 @@ def _metrics(fleet, corridor, controllers, start_s, end_s):
         "max_queue": max(x.max_queue for x in corridor),
         "phase_switches": sum(c.switches for c in controllers),
         "preemptions": sum(c.preemptions for c in controllers),
+        "yielding_lane_changes": sum(x.yielding_lane_changes for x in corridor),
     }
 
 

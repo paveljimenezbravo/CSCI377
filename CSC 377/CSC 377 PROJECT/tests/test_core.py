@@ -19,8 +19,8 @@ import pandas as pd  # noqa: E402
 
 from corridor import benchmarks, config, monte_carlo, simulation, trace  # noqa: E402
 from corridor.data_pipeline import HOUR_COLS, normalize_street, split_direction  # noqa: E402
-from corridor.queues import EmergencyHeap, PriorityLane  # noqa: E402
-from corridor.sorting import heapsort, quicksort, timsort  # noqa: E402
+from corridor.queues import EmergencyHeap, FifoLane, PriorityLane  # noqa: E402
+from corridor.sorting import SORTING_ALGORITHMS, heapsort, quicksort, timsort  # noqa: E402
 
 
 def fake_pools():
@@ -66,6 +66,35 @@ class QueueTests(unittest.TestCase):
         for car in (self.car(1, 0.0), self.car(2, 5.0), self.car(3, 9.0, emergency=True)):
             lane.push(car, now=10.0)
         self.assertEqual([lane.pop().vid for _ in range(3)], [3, 1, 2])
+
+    def test_fifo_lane_places_emergency_ahead_of_ordinary_queue(self):
+        lane = FifoLane()
+        lane.push(self.car(1, 0.0), now=1.0)
+        lane.push(self.car(2, 0.5), now=1.0)
+        lane.push_emergency(self.car(3, 1.0, emergency=True), now=1.0)
+        self.assertEqual([lane.pop().vid for _ in range(3)], [3, 1, 2])
+
+    def test_intersection_can_release_emergency_behind_a_sorted_car(self):
+        intersection = simulation.Intersection(0, True, heapsort)
+        lane = intersection.lanes[simulation.MAIN][0]
+        ordinary = self.car(1, 0.0)
+        emergency = self.car(2, 1.0, emergency=True)
+        lane.push(ordinary, now=1000.0)
+        lane.queue.append(emergency)
+
+        selected = intersection.ready_emergency()
+
+        self.assertIs(selected[2], emergency)
+        lane.remove(selected[2])
+        self.assertEqual(lane.pop().vid, ordinary.vid)
+
+    def test_each_sorting_algorithm_preserves_priority_order(self):
+        for sorter in SORTING_ALGORITHMS.values():
+            lane = PriorityLane(sorter)
+            for car in (self.car(1, 0.0), self.car(2, 5.0), self.car(3, 9.0, emergency=True)):
+                lane.push(car, now=10.0)
+            lane.reorder(now=10.0)
+            self.assertEqual([lane.pop().vid for _ in range(3)], [3, 1, 2])
 
     def test_emergency_heap_root_is_earliest_eta_with_lazy_removal(self):
         heap = EmergencyHeap()
@@ -126,12 +155,102 @@ class GeneratorAndSimulationTests(unittest.TestCase):
             self.assertEqual(metrics["completed"], metrics["vehicles"], name)
             self.assertGreaterEqual(metrics["avg_wait_s"], 0.0, name)
 
-    def test_preemption_cuts_emergency_wait(self):
+    def test_adaptive_signal_controller_does_not_preempt_for_emergencies(self):
         traffic = monte_carlo.generate_window(6, 18, seed=5, pools=fake_pools())
         self.assertGreater(traffic["is_emergency"].sum(), 5)
-        fixed = simulation.run_corridor(traffic, "Fixed (baseline)").metrics
         adaptive = simulation.run_corridor(traffic, "Adaptive + green wave").metrics
-        self.assertLess(adaptive["emergency_avg_wait_s"], fixed["emergency_avg_wait_s"])
+        self.assertEqual(adaptive["preemptions"], 0)
+
+    def test_queued_cars_yield_to_an_emergency_vehicle_and_trace_the_lane_change(self):
+        traffic = pd.DataFrame([
+            [1, 0.0, 0, "cross", 1, 20.0, 0, "off_peak"],
+            [5, 0.0, 0, "cross", 1, 20.0, 0, "off_peak"],
+            [2, 1.0, 0, "cross", 1, 32.0, 1, "off_peak"],
+            [3, 0.0, 0, "cross", 2, 20.0, 0, "off_peak"],
+        ], columns=simulation.SIM_COLUMNS)
+        recorder = trace.TraceRecorder()
+        result = simulation.run_corridor(traffic, start_s=0, end_s=30, drain_s=120,
+                                         recorder=recorder)
+
+        self.assertEqual(result.metrics["yielding_lane_changes"], 2)
+        self.assertEqual(recorder.hops[1][0][3], 1)
+        self.assertEqual(recorder.lane_changes[1][0][1:3], [0, 1])
+        packed = recorder.pack(0, 30)
+        ordinary = next(row for row in packed["vehicles"] if row[0] == 1)
+        self.assertEqual(ordinary[8], [1])
+        self.assertEqual(ordinary[9][0][1:3], [0, 1])
+        self.assertEqual(packed["summary"]["yielding_lane_changes"], 2)
+
+    def test_emergency_crosses_red_while_signal_schedule_stays_green(self):
+        traffic = pd.DataFrame([
+            [1, 0.0, 0, "cross", 1, 20.0, 0, "off_peak"],
+            [2, 0.0, 0, "cross", 1, 20.0, 0, "off_peak"],
+            [3, 1.0, 0, "main", 1, 20.0, 0, "off_peak"],
+            [4, 1.0, 0, "cross", 1, 32.0, 1, "off_peak"],
+        ], columns=simulation.SIM_COLUMNS)
+        recorder = trace.TraceRecorder()
+        simulation.run_corridor(traffic, "Fixed (baseline)", start_s=0, end_s=20,
+                                drain_s=120, recorder=recorder)
+
+        emergency_hop = recorder.hops[4][0]
+        self.assertEqual(emergency_hop[3], 0)
+        self.assertEqual(recorder.lane_changes[1][0][1:3], [0, 1])
+        self.assertEqual(recorder.lane_changes[2][0][1:3], [0, 1])
+        self.assertGreaterEqual(emergency_hop[2], 1 + config.LANE_CHANGE_S)
+        self.assertEqual(emergency_hop[2], 3)
+        self.assertEqual(recorder.hops[3][0][2], 4)
+        signal_changes = recorder.signals[0]
+        states_during_crossing = [state for tick, state in signal_changes if tick <= 4]
+        self.assertTrue(states_during_crossing)
+        self.assertTrue(all(state == simulation.MAIN for state in states_during_crossing))
+
+    def test_avenue_emergency_uses_center_lane_and_cars_yield(self):
+        traffic = pd.DataFrame([
+            [1, 1.0, 0, "main", 2, 20.0, 0, "off_peak"],
+            [2, 1.0, 0, "main", 1, 32.0, 1, "off_peak"],
+            [3, 1.0, 0, "main", 2, 20.0, 0, "off_peak"],
+        ], columns=simulation.SIM_COLUMNS)
+        recorder = trace.TraceRecorder()
+        result = simulation.run_corridor(traffic, start_s=0, end_s=30, drain_s=120,
+                                         recorder=recorder)
+
+        emergency_hops = recorder.hops[2]
+        self.assertTrue(emergency_hops)
+        self.assertTrue(all(hop[3] == config.MAIN_LANES // 2 for hop in emergency_hops))
+        self.assertNotIn(2, recorder.lane_changes)
+        self.assertEqual(result.metrics["yielding_lane_changes"], 2)
+        self.assertEqual(recorder.lane_changes[1][0][1:3], [1, 0])
+        self.assertEqual(recorder.lane_changes[3][0][1:3], [1, 2])
+
+    def test_avenue_emergency_clears_center_lane_cars_already_in_transit(self):
+        traffic = pd.DataFrame([
+            [1, 0.0, 0, "main", 2, 20.0, 0, "off_peak"],
+            [2, 1.0, 0, "main", 1, 32.0, 1, "off_peak"],
+        ], columns=simulation.SIM_COLUMNS)
+        recorder = trace.TraceRecorder()
+        simulation.run_corridor(traffic, "Fixed (baseline)", start_s=0, end_s=30,
+                                drain_s=120, recorder=recorder)
+
+        transit_change = recorder.lane_changes[1][0]
+        self.assertEqual(transit_change[0:3], [0, 1, 0])
+        self.assertEqual(transit_change[3], 1.0)
+        self.assertEqual(recorder.hops[1][0][3], 1)
+        self.assertGreaterEqual(recorder.hops[2][0][2], 1 + config.LANE_CHANGE_S)
+        self.assertEqual(recorder.hops[1][1][3], 0)
+
+    def test_nonconflicting_green_traffic_continues_during_emergency_crossing(self):
+        traffic = pd.DataFrame([
+            [1, 1.0, 0, "main", 1, 20.0, 0, "off_peak"],
+            [2, 1.0, 0, "main", 2, 32.0, 1, "off_peak"],
+        ], columns=simulation.SIM_COLUMNS)
+        recorder = trace.TraceRecorder()
+        simulation.run_corridor(traffic, "Fixed (baseline)", start_s=0, end_s=10,
+                                drain_s=120, recorder=recorder)
+
+        self.assertEqual(recorder.hops[1][0][2], 1)
+        self.assertEqual(recorder.hops[2][0][2], 1)
+        self.assertEqual([change for change in recorder.signals[0] if change[0] <= 2],
+                         [(0, simulation.MAIN)])
 
 
 class VisualizerTraceTests(unittest.TestCase):
@@ -146,19 +265,25 @@ class VisualizerTraceTests(unittest.TestCase):
             self.assertEqual(len(recorder.hops), len(waits), name)
             changes = [([c[0] for c in light], [c[1] for c in light]) for light in recorder.signals]
             releases = defaultdict(list)
+            crossings = defaultdict(list)
             for vid, hops in recorder.hops.items():
                 v = recorder.vehicles[vid]
                 lights = [h[0] for h in hops]
                 expected = list(range(v.entry, config.N_INTERSECTIONS)) if v.approach == "main" else [v.entry]
                 self.assertEqual(lights, expected, name)
-                times = [t for _, joined, released in hops for t in (joined, released)]
+                times = [t for _, joined, released, _ in hops for t in (joined, released)]
                 self.assertEqual(times, sorted(times), name)          # join <= release <= next join
-                self.assertAlmostEqual(sum(r - j for _, j, r in hops), waits[vid], places=6)
-                for light, _, released in hops:
+                self.assertAlmostEqual(sum(r - j for _, j, r, _ in hops), waits[vid], places=6)
+                for light, _, released, lane in hops:
                     ticks, states = changes[light]
                     state = states[bisect_right(ticks, released) - 1]
-                    self.assertEqual(state, v.approach, f"{name}: vehicle {vid} crossed on red")
-                    releases[(light, v.approach, v.lane)].append(released)
+                    if not v.emergency:
+                        self.assertEqual(state, v.approach, f"{name}: vehicle {vid} crossed on red")
+                    crossings[(light, released)].append((v.emergency, state))
+                    releases[(light, v.approach, lane)].append(released)
+            for crossing in crossings.values():
+                if any(emergency and state is None for emergency, state in crossing):
+                    self.assertEqual(len(crossing), 1, f"{name}: traffic did not yield during emergency crossing")
             for lane_releases in releases.values():                    # saturation headway
                 lane_releases.sort()
                 gaps = [b - a for a, b in zip(lane_releases, lane_releases[1:])]

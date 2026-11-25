@@ -1,14 +1,15 @@
 """
-VISUALIZER: compare lane-priority sorting algorithms in one traffic simulation.
+VISUALIZER: normal fixed-timing lights vs the adaptive corridor, per sorting algorithm.
 
   1. take three 30-minute windows of traffic
          Evening rush     real weekday demand, 5:00-5:30 pm (the busiest half hour in the dataset)
          Rush hour x1.5   the run_demo.py stress test, 5:00-5:30 pm
          Late night       real weekday demand, 2:00-2:30 am
-  2. run HeapSort, QuickSort, and Timsort with the same adaptive green-wave
-     controller and exactly the same vehicles, recording queue joins, lane changes,
-     releases, and signal changes (corridor/trace.py). Horizontal emergencies use
-     the center lane; cars yield while signals follow their normal timing.
+  2. run the fixed-timing baseline (normal lights, first come first served) and the
+     adaptive greedy controller once per sorting algorithm (HeapSort, QuickSort),
+     all on exactly the same vehicles, recording queue joins, releases, and
+     signal changes (corridor/trace.py). Emergency vehicles are left out of the
+     visualizer's traffic; run_demo.py still includes them.
   3. write visualizer/trace.js and open visualizer/index.html in the browser
 
 The page only replays these recordings, so what you watch is exactly the
@@ -41,12 +42,11 @@ LOOKAHEAD_S = 300     # arrivals just after the window still affect adaptive que
 
 # (id, title, what it shows, day in vehicles_1M.csv or None for the stress test, start hour)
 SCENARIOS = (
-    ("rush", "Evening rush", "Real weekday demand. The busiest half hour in the dataset, "
-     "with 3 emergency vehicles on the avenue.", 9, 17),
+    ("rush", "Evening rush", "Real weekday demand. The busiest half hour in the dataset.", 9, 17),
     ("stress", "Rush hour x1.5", "The stress test from run_demo.py: the evening rush at "
      "1.5x real demand, close to the corridor's capacity.", None, 17),
     ("night", "Late night", "Real weekday demand with light traffic. Watch the cross streets: "
-     "adaptive lights serve single cars on demand.", 8, 2),
+     "fixed lights make single cars wait out the cycle, adaptive lights serve them on demand.", 8, 2),
 )
 
 
@@ -86,6 +86,7 @@ def main():
     for sid, title, description, day, hour in SCENARIOS:
         vehicles, sim_start, window_start, label = scenario_vehicles(data, day, hour,
                                                                      args.stress_scale)
+        vehicles = vehicles[~vehicles["is_emergency"].astype(bool)].reset_index(drop=True)
         print(f"{title}: {label}, {hour}:00 + 30 min")
         runs = trace.run_scenario(vehicles, window_start, window_start + WINDOW_S, sim_start,
                                   log=print)
@@ -93,13 +94,14 @@ def main():
             s = run["summary"]
             print(f"      {name:<10} sorting {s['sorting_time_ms']:>7.1f} ms; "
                   f"average wait {s['avg_wait_s']:>6.1f} s; "
-                  f"{s['yielding_lane_changes']:,} lane changes")
+                  f"{s['arrivals']:,} cars")
         scenarios.append({"id": sid, "title": title, "description": description,
                           "day_label": label, "clock_start_s": hour * 3600,
                           "duration_s": WINDOW_S, "runs": runs})
 
     payload = {"generated_by": "run_visualizer.py", "seed": config.MC_SEED,
-               "geometry": trace.geometry(), "sorting_algorithms": list(simulation.SORTING_ALGORITHMS),
+               "geometry": trace.geometry(), "baseline": trace.BASELINE_RUN,
+               "sorting_algorithms": list(trace.VISUALIZER_SORTS),
                "scenarios": scenarios}
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     with open(TRACE_JS, "w", encoding="utf-8") as handle:

@@ -12,7 +12,8 @@ The recorder only writes things down; it never changes what the simulation does.
 So the visualizer (visualizer/index.html) replays exactly the run that produced
 the numbers, and adds no traffic logic of its own.
 
-run_scenario() runs every sorting algorithm with the same controller and vehicles, and pack() cuts one
+run_scenario() runs the fixed-timing baseline ("normal" lights) once, then the adaptive
+(greedy) controller once per sorting algorithm, all on the same vehicles; pack() cuts one
 time window out of a run as compact JSON. run_visualizer.py writes the result
 to visualizer/trace.js.
 """
@@ -165,13 +166,25 @@ def _summary(rows, start_s, end_s, waiting, yielding_lane_changes):
     }
 
 
+BASELINE_RUN = "Fixed timing"                  # the visualizer's top corridor: normal lights
+BASELINE_CONTROLLER = "Fixed (baseline)"
+ADAPTIVE_CONTROLLER = "Adaptive (greedy only)"
+VISUALIZER_SORTS = ("HeapSort", "QuickSort")  # Timsort stays in the benchmarks only
+
+
 def run_scenario(vehicles, start_s, end_s, sim_start_s, history_s=300, log=None):
-    """Run every sorting algorithm on the same vehicles and pack each recorded window."""
+    """Pack one recorded window for the baseline and for each sorting algorithm.
+
+    BASELINE_RUN is the fixed 90-second plan with first-come-first-served lanes (no sorting).
+    Every other run is the adaptive greedy controller using that sorting algorithm.
+    """
+    jobs = [(BASELINE_RUN, BASELINE_CONTROLLER, "HeapSort")]   # FIFO lanes never call the sorter
+    jobs += [(name, ADAPTIVE_CONTROLLER, name) for name in VISUALIZER_SORTS]
     runs = {}
-    for name in SORTING_ALGORITHMS:
+    for name, controller, sorter in jobs:
         recorder = TraceRecorder()
-        result = run_corridor(vehicles, start_s=sim_start_s, end_s=end_s, recorder=recorder,
-                              sorting_algorithm=name)
+        result = run_corridor(vehicles, controller, start_s=sim_start_s, end_s=end_s,
+                              recorder=recorder, sorting_algorithm=sorter)
         runs[name] = recorder.pack(start_s, end_s, history_s)
         runs[name]["summary"]["sorting_time_ms"] = result.metrics["sorting_time_s"] * 1000
         if log:

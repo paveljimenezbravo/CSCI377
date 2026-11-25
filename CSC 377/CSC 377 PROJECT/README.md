@@ -5,9 +5,9 @@
 This is a Python simulation of a 5-light avenue corridor. It compares a fixed-timing
 baseline against adaptive controllers built from the algorithms in the project PDF:
 HeapSort lane ordering, greedy phase allocation, and green-wave offsets. The separate
-visualizer compares HeapSort, QuickSort, and Timsort on identical traffic. Horizontal emergency
-vehicles stay in the avenue's center lane; queued cars move aside, and traffic signals keep
-their normal timing while intersecting cars yield.
+visualizer shows normal fixed-timing lights above the adaptive corridor, where you can switch
+the lane-sorting algorithm (HeapSort or QuickSort). The core simulation also models
+emergency vehicles (center lane, cars move aside); the visualizer leaves them out.
 Traffic demand comes from **real NYC DOT counts**. The 1,000,000 vehicle records the project
 calls for are produced from
 those counts by **Monte Carlo simulation**.
@@ -19,7 +19,7 @@ pip install -r requirements.txt
 python build_dataset.py      # ~20 s  download NYC data, clean it, generate 1,000,000 vehicles
 python run_demo.py           # ~45 s  CORE DEMO: corridor simulation, 4 controllers, stress test
 python run_benchmarks.py     # ~2.5 min  FULL SUITE: the PDF's benchmark table (--quick: under a minute)
-python run_visualizer.py     # ~10 s  VISUALIZER: compares HeapSort, QuickSort, and Timsort
+python run_visualizer.py     # ~10 s  VISUALIZER: fixed timing vs adaptive (HeapSort or QuickSort)
 python -m unittest discover -s tests -v    # correctness tests
 ```
 
@@ -34,7 +34,7 @@ CSC 377 PROJECT/
 ├── build_dataset.py        <- builds data/ (download -> clean -> Monte Carlo)
 ├── run_demo.py             <- CORE DEMO   (simulation + throughput / wait vs baseline)
 ├── run_benchmarks.py       <- FULL SUITE  (insert / delete / search / sort, N up to 1,000,000)
-├── run_visualizer.py       <- VISUALIZER  (compares sorting algorithms, records the simulation)
+├── run_visualizer.py       <- VISUALIZER  (fixed vs adaptive, records the simulation)
 ├── corridor/               <- the shared Python package
 │   ├── config.py           every tunable number and file path, in one place
 │   ├── data_pipeline.py    download + clean the NYC counts
@@ -74,25 +74,20 @@ The code is split so the team can decide what to present. Both levels share the
 
 `python run_visualizer.py` takes about 10 seconds, then opens `visualizer/index.html` in your
 browser. Two corridors, one above the other, replay the simulation second by second with
-exactly the same cars and adaptive green-wave signal logic. Choose HeapSort, QuickSort, or
-Timsort for each corridor. They produce the same priority order, so wait and throughput
-results should match; the **Sort CPU** stat compares time spent sorting lane queues.
+exactly the same cars (emergency vehicles left out):
 
+- **Top, always the same:** normal traffic. The fixed-timing baseline (90-second plan,
+  uncoordinated offsets, first-come-first-served lanes, no sorting).
+- **Bottom, the dropdown:** the adaptive greedy controller (no green wave), with its lanes sorted by HeapSort
+  or QuickSort. Both give the same order, so the cars move the same way; the
+  **Sort CPU** stat shows the time each spent sorting. (Timsort is compared in the
+  benchmarks only.)
 - **Three 30-minute scenarios:** the evening rush (Wednesday 5:00-5:30 pm, the busiest half
   hour in the dataset), the 1.5x stress test from `run_demo.py`, and a quiet night (2:00-2:30 am).
-- **Any two sorting algorithms.** HeapSort and QuickSort are selected by default; Timsort is
-  also available.
-- **Street view:** signals follow their normal timing, emergency crossings do not change the
-  signal display, queued cars visibly move over from the center lane, and horizontal emergency
-  vehicles stay in that lane through the corridor. Other traffic waits while an emergency
-  clears the intersection, including when it crosses on red.
-- **Time-space view:** the standard traffic-engineering picture of a green wave. Each line is one
-  avenue car, with time left to right and distance up the avenue. Flat stretches are cars
-  stopped at a red light.
-- **Live numbers** under each corridor (average wait, cars queued, trips finished, emergency
-  wait, lane changes, and sorting CPU time), and a chart of queued cars for both algorithms.
-  Click the chart to jump in time.
-- Shortcuts: Space play/pause, arrows 10 s, Shift + arrows 1 min, E next emergency vehicle.
+- **Street view:** stop lines show each signal; queues build and clear.
+- **Live numbers** under each corridor (average wait, cars queued, trips finished, sorting CPU
+  time), and a chart of queued cars for both corridors. Click the chart to jump in time.
+- Shortcuts: Space play/pause, arrows 10 s, Shift + arrows 1 min.
 
 **It replays; it doesn't re-simulate.** `run_corridor(..., recorder=...)` writes down every queue
 join, release, lane change, and signal change (`corridor/trace.py`), and the page only draws those
@@ -102,7 +97,8 @@ headway. The folder works offline;
 without internet the page falls back to the system font.
 
 The four-controller comparison and its reported results are produced by `run_demo.py`; the
-visualizer isolates the sorting algorithms under the same adaptive, green-wave signal strategy.
+visualizer shows fixed baseline vs adaptive (greedy only) and lets you swap
+the sorting algorithm inside the adaptive one.
 
 ## Where each part of the PDF lives
 

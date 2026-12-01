@@ -13,16 +13,18 @@ So the visualizer (visualizer/index.html) replays exactly the run that produced
 the numbers, and adds no traffic logic of its own.
 
 run_scenario() runs the fixed-timing baseline ("normal" lights) once, then the adaptive
-(greedy) controller once per sorting algorithm, all on the same vehicles; pack() cuts one
-time window out of a run as compact JSON. run_visualizer.py writes the result
-to visualizer/trace.js.
+(greedy) controller once per sorting algorithm, all on the same vehicles. Adaptive runs
+include the illustrative operation delay configured in config.py. pack() cuts one time
+window out of a run as compact JSON. run_visualizer.py writes the result to
+visualizer/trace.js.
 """
+import random
 import numpy as np
 
 from . import config as cfg
 from .controllers import CROSS, MAIN
 from .simulation import run_corridor
-from .sorting import SORTING_ALGORITHMS
+from .sorting import SORTING_ALGORITHMS, SortMetrics
 
 SIGNAL_CODES = {MAIN: 0, CROSS: 1, None: 2}     # avenue green / cross-street green / yellow + all-red
 APPROACH_CODES = {MAIN: 0, CROSS: 1}
@@ -44,6 +46,7 @@ class TraceRecorder:
         self.preempt = [[] for _ in range(n_lights)]    # per light: (tick, on/off) at every change
         self._signal_now = [object()] * n_lights        # sentinel: the first update always records
         self._preempt_now = [False] * n_lights
+        self.sorting_sample = None
 
     # ------------------------------------------------------------------ hooks
     def queued(self, v, light, at_time, lane=None):
@@ -73,6 +76,12 @@ class TraceRecorder:
         if preempting != self._preempt_now[light]:
             self.preempt[light].append((tick, preempting))
             self._preempt_now[light] = preempting
+
+    def sorting_input(self, keyed):
+        if self.sorting_sample is not None or len(keyed) < 6:
+            return False
+        self.sorting_sample = [(float(key), int(vid)) for key, vid, _ in keyed[:10]]
+        return True
 
     # ------------------------------------------------------------------ packing
     def waiting_series(self, start_s, end_s):
@@ -172,24 +181,67 @@ ADAPTIVE_CONTROLLER = "Adaptive (greedy only)"
 VISUALIZER_SORTS = ("HeapSort", "QuickSort")  # Timsort stays in the benchmarks only
 
 
+def _sorting_demo(sample):
+    ranked = sorted(sample)
+    rank = {vehicle_id: len(ranked) - index for index, (_, vehicle_id) in enumerate(ranked)}
+    algorithms = {}
+    for name in VISUALIZER_SORTS:
+        frames = []
+        stats = SortMetrics()
+
+        def observe(values, action, details):
+            if len(frames) < 300:
+                frames.append({
+                    "order": [item[1] for item in values],
+                    "action": action,
+                    **details,
+                })
+
+        values = list(sample)
+        SORTING_ALGORITHMS[name](
+            values, stats=stats, observer=observe, rng=random.Random(cfg.MC_SEED))
+        frames.append({"order": [item[1] for item in values], "action": "complete"})
+        algorithms[name] = {
+            "frames": frames,
+            "comparisons": stats.comparisons,
+            "writes": stats.writes,
+        }
+    return {
+        "items": [{"id": vehicle_id, "rank": rank[vehicle_id]} for _, vehicle_id in sample],
+        "algorithms": algorithms,
+    }
+
+
 def run_scenario(vehicles, start_s, end_s, sim_start_s, history_s=300, log=None):
     """Pack one recorded window for the baseline and for each sorting algorithm.
 
     BASELINE_RUN is the fixed 90-second plan with first-come-first-served lanes (no sorting).
-    Every other run is the adaptive greedy controller using that sorting algorithm.
+    Adaptive runs use that sorting algorithm and the configured modeled operation delay.
     """
     jobs = [(BASELINE_RUN, BASELINE_CONTROLLER, "HeapSort")]   # FIFO lanes never call the sorter
     jobs += [(name, ADAPTIVE_CONTROLLER, name) for name in VISUALIZER_SORTS]
     runs = {}
+    sorting_sample = None
     for name, controller, sorter in jobs:
         recorder = TraceRecorder()
         result = run_corridor(vehicles, controller, start_s=sim_start_s, end_s=end_s,
-                              recorder=recorder, sorting_algorithm=sorter)
+                              recorder=recorder, sorting_algorithm=sorter,
+                              sort_delay_per_operation_s=(
+                                  cfg.VISUALIZER_SORT_DELAY_PER_OPERATION_S
+                                  if controller == ADAPTIVE_CONTROLLER else 0.0))
         runs[name] = recorder.pack(start_s, end_s, history_s)
         runs[name]["summary"]["sorting_time_ms"] = result.metrics["sorting_time_s"] * 1000
+        runs[name]["summary"]["modeled_sort_delay_ms"] = (
+            result.metrics["modeled_sort_delay_per_sort_s"] * 1000)
+        runs[name]["summary"]["sorting_operations"] = result.metrics["sorting_operations"]
+        if name == "HeapSort":
+            sorting_sample = recorder.sorting_sample
         if log:
-            log(f"      {name:<10} sorting {runs[name]['summary']['sorting_time_ms']:6.1f} ms, "
+            log(f"      {name:<10} mean modeled delay/sort "
+                f"{runs[name]['summary']['modeled_sort_delay_ms']:6.1f} ms, "
                 f"{len(runs[name]['vehicles']):,} vehicles in the window")
+    if sorting_sample is not None:
+        runs[BASELINE_RUN]["sorting_demo"] = _sorting_demo(sorting_sample)
     return runs
 
 
@@ -209,4 +261,6 @@ def geometry():
         "min_green_s": cfg.MIN_GREEN_S,
         "max_green_s": cfg.MAX_GREEN_S,
         "fixed_cycle_s": cfg.FIXED_CYCLE_S,
+        "main_road_label": cfg.MAIN_ROAD_LABEL,
+        "sort_delay_per_operation_s": cfg.VISUALIZER_SORT_DELAY_PER_OPERATION_S,
     }

@@ -54,6 +54,7 @@ MC_N_VEHICLES = 1_000_000
 MC_START_DATE = "2019-10-07"   # a Monday. The calendar is simulated: these are not real events.
 CALIBRATION_LAST_YEAR = 2019   # leave out 2020-21 so pandemic-era traffic doesn't skew demand
 MAIN_ROAD = "3 AVENUE"         # main-street demand = real Manhattan 3rd Ave northbound counts
+MAIN_ROAD_LABEL = "3rd Ave"    # visualizer label; kept separate from the calibration key
 MAIN_MAX_CROSS_STREET = 128    # 3rd Ave is in Manhattan up to E 128 St (higher = the Bronx)
 CROSS_MAX_STREET = 125         # E/W numbered streets up to 125 St running EB/WB = Manhattan
 
@@ -97,6 +98,7 @@ EMERGENCY_WEIGHT_S = 300  # an emergency vehicle ranks as if it had already wait
 PREEMPT_WINDOW_S = 20     # optional controller preemption threshold (disabled by default)
 GREEN_WAVE_LEAD_S = 2     # open the downstream green a little before the platoon arrives
 GREEN_WAVE_TAIL_S = 6     # ...and hold it a little longer for cars slower than 25 mph
+VISUALIZER_SORT_DELAY_PER_OPERATION_S = 0.01  # illustrative, not measured hardware latency
 
 # ---------------------------------------------------------------------------
 # Benchmarks (run_benchmarks.py)

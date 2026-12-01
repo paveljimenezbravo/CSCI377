@@ -116,6 +116,7 @@ h1, h2, h3 { text-wrap: balance; }
 .picker { display: flex; align-items: center; gap: 8px; }
 .fixed-name { font: 600 14.5px var(--font-ui); }
 .fixed-name small { font-weight: 400; color: var(--muted); font-size: 13px; margin-left: 8px; }
+.road-name { color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap; }
 .swatch { width: 12px; height: 12px; border-radius: 3px; background: var(--swatch); flex: none; }
 select {
   font: 600 14.5px var(--font-ui); color: var(--ink); background: var(--panel);
@@ -128,6 +129,21 @@ canvas.road { display: block; width: 100%; max-width: 100%; height: 196px; backg
 
 /* queue timeline */
 .timeline { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 12px 12px 6px; position: relative; }
+.sorting-lab { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 12px; }
+.sort-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sort-controls input { width: min(220px, 30vw); accent-color: var(--ink); }
+.sort-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin-top: 12px; }
+.sort-card { min-width: 0; border-top: 1px solid var(--rule); padding-top: 8px; }
+.sort-card h3 { margin: 0 0 6px; font-size: 14px; }
+.sort-card h3 span { color: var(--muted); font: 400 11px var(--font-num); margin-left: 6px; }
+.sort-bars { height: 150px; display: flex; align-items: end; gap: 4px; padding: 8px 4px 0; border-bottom: 1px solid var(--axis); }
+.sort-bar { flex: 1 1 0; min-width: 0; display: flex; height: 100%; flex-direction: column; justify-content: end; text-align: center; }
+.sort-bar-fill { min-height: 3px; border-radius: 4px 4px 0 0; background: var(--sort-color); opacity: 0.72; transition: height 100ms linear, background 100ms linear; }
+.sort-bar.active .sort-bar-fill { background: var(--focus); opacity: 1; }
+.sort-bar.pivot .sort-bar-fill { background: var(--caution); opacity: 1; }
+.sort-bar.sorted .sort-bar-fill { background: var(--go); opacity: 0.9; }
+.sort-bar-label { overflow: hidden; color: var(--muted); font: 9px var(--font-num); white-space: nowrap; }
+.sort-action { min-height: 1.5em; margin: 6px 0 0; color: var(--ink-2); font-size: 12.5px; }
 .timeline-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 6px 20px; }
 .timeline h2 { font-size: 15.5px; margin: 0; }
 .timeline-head p { margin: 0; color: var(--ink-2); font-size: 13px; }
@@ -177,7 +193,7 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
     </div>
     <div class="masthead-text">
       <p class="eyebrow">CSCI 377 &middot; Traffic-Corridor Sorting Algorithms</p>
-      <p class="lede">Top: the corridor with normal fixed-timing lights, the way traffic flows today. Bottom: the same cars under our adaptive lights, using the lane-sorting algorithm you pick.</p>
+      <p class="lede">Compare the same traffic under fixed-timing lights and adaptive lights using HeapSort or QuickSort. Both sorts release cars in the same priority order; the adaptive runs include an illustrative sorting delay so their traffic effects can be compared.</p>
     </div>
   </header>
 
@@ -202,6 +218,7 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
   <section class="corridor" id="panel-a" aria-label="Top corridor">
     <div class="corridor-head">
       <div class="picker"><span class="swatch"></span><span class="fixed-name">Normal traffic: fixed-timing lights<small>90 s cycle &middot; first come, first served &middot; no sorting</small></span></div>
+      <span class="road-name" data-main-road></span>
       <div class="stats">
         <div class="stat" title="Average total time queued for trips that finished since the window began"><span class="label">Avg wait, finished trips</span><b data-stat="avg">&ndash;</b></div>
         <div class="stat" title="Cars queued at a stop line anywhere in the corridor right now"><span class="label">In queues now</span><b data-stat="queued">&ndash;</b></div>
@@ -212,28 +229,73 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
     <canvas class="road" role="img" aria-label="Top corridor with fixed-timing lights: five traffic lights with cars queuing and moving"></canvas>
   </section>
 
-  <section class="corridor" id="panel-b" aria-label="Bottom corridor">
+  <section class="corridor" id="panel-b" aria-label="Adaptive corridor using HeapSort">
     <div class="corridor-head">
-      <div class="picker"><span class="swatch"></span><span class="fixed-name">Adaptive lights, sorting with</span><select id="select-b" aria-label="Sorting algorithm for the adaptive corridor"></select></div>
+      <div class="picker"><span class="swatch"></span><span class="fixed-name">Adaptive lights: HeapSort</span></div>
+      <span class="road-name" data-main-road></span>
       <div class="stats">
         <div class="stat" title="Average total time queued for trips that finished since the window began"><span class="label">Avg wait, finished trips</span><b data-stat="avg">&ndash;</b></div>
         <div class="stat" title="Cars queued at a stop line anywhere in the corridor right now"><span class="label">In queues now</span><b data-stat="queued">&ndash;</b></div>
         <div class="stat" title="Trips that left the corridor since the window began"><span class="label">Trips finished</span><b data-stat="through">&ndash;</b></div>
-        <div class="stat" title="Accumulated CPU time spent sorting lane queues in this simulation run"><span class="label">Sort CPU</span><b data-stat="sort">&ndash;</b></div>
+        <div class="stat" title="Measured CPU time spent sorting lane queues"><span class="label">Sort CPU</span><b data-stat="sort">&ndash;</b></div>
+        <div class="stat" title="Average illustrative simulation delay per non-empty lane sort"><span class="label">Mean delay / sort</span><b data-stat="delay">&ndash;</b></div>
       </div>
     </div>
-    <canvas class="road" role="img" aria-label="Bottom corridor with adaptive lights: five traffic lights with cars queuing and moving"></canvas>
+    <canvas class="road" role="img" aria-label="Adaptive traffic corridor using HeapSort"></canvas>
+  </section>
+
+  <section class="corridor" id="panel-c" aria-label="Adaptive corridor using QuickSort">
+    <div class="corridor-head">
+      <div class="picker"><span class="swatch"></span><span class="fixed-name">Adaptive lights: QuickSort</span></div>
+      <span class="road-name" data-main-road></span>
+      <div class="stats">
+        <div class="stat" title="Average total time queued for trips that finished since the window began"><span class="label">Avg wait, finished trips</span><b data-stat="avg">&ndash;</b></div>
+        <div class="stat" title="Cars queued at a stop line anywhere in the corridor right now"><span class="label">In queues now</span><b data-stat="queued">&ndash;</b></div>
+        <div class="stat" title="Trips that left the corridor since the window began"><span class="label">Trips finished</span><b data-stat="through">&ndash;</b></div>
+        <div class="stat" title="Measured CPU time spent sorting lane queues"><span class="label">Sort CPU</span><b data-stat="sort">&ndash;</b></div>
+        <div class="stat" title="Average illustrative simulation delay per non-empty lane sort"><span class="label">Mean delay / sort</span><b data-stat="delay">&ndash;</b></div>
+      </div>
+    </div>
+    <canvas class="road" role="img" aria-label="Adaptive traffic corridor using QuickSort"></canvas>
+  </section>
+
+  <section class="sorting-lab" aria-label="Sorting algorithm step comparison">
+    <div class="timeline-head">
+      <div>
+        <h2>How each algorithm sorts the same lane</h2>
+        <p>Steps are captured from a real queue in this scenario. The final priority order is the same.</p>
+      </div>
+      <div class="sort-controls">
+        <button class="btn" id="sort-play" type="button">Play steps</button>
+        <button class="btn" id="sort-step" type="button">Step</button>
+        <input id="sort-progress" type="range" min="0" max="1000" value="0" aria-label="Sorting animation progress">
+        <span id="sort-step-label" class="label">Step 0</span>
+      </div>
+    </div>
+    <p id="sort-demo-note" class="scenario-note"></p>
+    <div class="sort-grid">
+      <article class="sort-card">
+        <h3>HeapSort <span id="heap-counts"></span></h3>
+        <div class="sort-bars" id="heap-bars" role="img" aria-label="HeapSort steps"></div>
+        <p id="heap-action" class="sort-action"></p>
+      </article>
+      <article class="sort-card">
+        <h3>QuickSort <span id="quick-counts"></span></h3>
+        <div class="sort-bars" id="quick-bars" role="img" aria-label="QuickSort steps"></div>
+        <p id="quick-action" class="sort-action"></p>
+      </article>
+    </div>
   </section>
 
   <section class="timeline" aria-label="Cars in queues over the window">
     <div class="timeline-head">
       <div>
         <h2>Cars in queues across the corridor</h2>
-        <p>Click to jump to a moment. The gap between the lines is the queueing the adaptive controller saves.</p>
+        <p>Click to jump to a moment. Compare how fixed timing, HeapSort, and QuickSort affect queued traffic.</p>
       </div>
       <div class="legend" id="legend"></div>
     </div>
-    <svg id="tl" role="img" aria-label="Line chart of cars in queues over the half hour , fixed-timing lights versus the adaptive corridor"></svg>
+    <svg id="tl" role="img" aria-label="Line chart comparing queued cars under fixed timing, HeapSort, and QuickSort"></svg>
     <div class="tip" id="tip" hidden></div>
   </section>
 
@@ -248,7 +310,7 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
     </div>
     <div>
       <h3>How to read it</h3>
-      <p>Nothing here is simulated in the browser. Both corridors replay recordings of <code>corridor/simulation.py</code>, made by <code>run_visualizer.py</code>, for exactly the same cars. The top corridor is always the fixed-timing lights; the dropdown only changes the bottom one.</p>
+      <p>Nothing here is simulated in the browser. All three corridors replay recordings of <code>corridor/simulation.py</code>, made by <code>run_visualizer.py</code>, for the same arrivals and controller. The adaptive runs differ only in their sorting implementation and modeled sorting delay.</p>
       <p>Shortcuts: <kbd>Space</kbd> play or pause, <kbd>&larr;</kbd> <kbd>&rarr;</kbd> 10 s, <kbd>Shift</kbd> + arrows 1 min.</p>
     </div>
     <div>
@@ -260,15 +322,15 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
   </section>
   <section class="sorting-guide" aria-labelledby="sorting-guide-title">
     <h2 id="sorting-guide-title">Where each algorithm shows up</h2>
-    <p>The gap between the two corridors comes from the adaptive lights (the first card). The sorting algorithm decides the order cars leave a lane, and the dropdown swaps which sort does that job.</p>
+    <p>The fixed-timing corridor is the baseline. Both adaptive corridors use the same controller and priority rule; HeapSort and QuickSort produce the same final car order. The model adds an illustrative delay per comparison and write so sorting work can affect service timing.</p>
     <div class="sort-explanations">
       <article>
         <h3>Greedy phase allocation</h3>
         <p>Each adaptive light gives the green to the direction with the most total waiting (cars &times; how long they have waited). Watch the cross streets: at the bottom a lone car gets a short green on demand; at the top it waits out the fixed 90-second cycle.</p>
       </article>
       <article>
-        <h3>Lane sorting (the dropdown)</h3>
-        <p>When a lane gets a green, its queue is sorted by priority (seconds waited, longest first). HeapSort and QuickSort produce the same order, so the cars move identically whichever you pick. What changes is <b>Sort CPU</b>, the time spent sorting.</p>
+        <h3>Lane sorting</h3>
+        <p>When a lane gets a green, its queue is sorted by priority (seconds waited, longest first). HeapSort builds a heap and extracts its maximum; QuickSort chooses pivots and partitions the queue. The step panels show those different operations on the same captured lane.</p>
       </article>
     </div>
   </section>
@@ -436,12 +498,13 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
   // ------------------------------------------------------------------ state
   const scenarios = DATA.scenarios;
   const state = {
-    scenario: scenarios[0], a: BASELINE, b: 'HeapSort',
+    scenario: scenarios[0], a: BASELINE, b: 'HeapSort', c: 'QuickSort',
     t: 0, playing: false, speed: 10,
   };
   const fromHash = scenarios.find(s => '#' + s.id === location.hash);
   if (fromHash) state.scenario = fromHash;
   if (!DATA.sorting_algorithms.includes(state.b)) state.b = DATA.sorting_algorithms[0];
+  if (!DATA.sorting_algorithms.includes(state.c)) state.c = DATA.sorting_algorithms[1];
 
   // ------------------------------------------------------------------ street view
   function streetGeometry(W, H) {
@@ -607,7 +670,7 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
     }
     ctx.textAlign = 'left';
     ctx.fillStyle = th.ink2;
-    if (g.xc[0] - g.half > 150) ctx.fillText('Avenue, northbound →', 8, g.yBot + 14);
+    if (g.xc[0] - g.half > 150) ctx.fillText(`${G.main_road_label}, northbound →`, 8, g.yBot + 14);
     ctx.font = `600 11px ${getComputedStyle(document.documentElement).getPropertyValue('--font-num')}`;
     for (const [code, count] of overflow) {
       const light = code >> 1, ap = code & 1;
@@ -635,7 +698,19 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
     return { root, which, canvas, ctx: canvas.getContext('2d'), select: root.querySelector('select'),
              swatch: root.querySelector('.swatch'), stats, g: null };
   }
-  const panels = [makePanel($('#panel-a'), 'a'), makePanel($('#panel-b'), 'b')];
+  const panels = [
+    makePanel($('#panel-a'), 'a'),
+    makePanel($('#panel-b'), 'b'),
+    makePanel($('#panel-c'), 'c'),
+  ];
+  document.querySelectorAll('[data-main-road]').forEach(el => {
+    el.textContent = `${G.main_road_label} northbound`;
+  });
+  panels.forEach(p => {
+    const name = ({ a: 'fixed-timing traffic', b: 'HeapSort adaptive traffic',
+                    c: 'QuickSort adaptive traffic' })[p.which];
+    p.canvas.setAttribute('aria-label', `${name} on ${G.main_road_label} northbound`);
+  });
 
   function sizePanel(p) {
     const H = 196;
@@ -655,6 +730,11 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
     const second = Math.min(R.waiting.length - 1, Math.max(0, Math.floor(t)));
     p.stats.queued.textContent = R.waiting[second].toLocaleString('en-US');
     p.stats.sort.textContent = p.which === 'a' ? 'none' : `${R.summary.sorting_time_ms.toFixed(1)} ms`;
+    if (p.stats.delay) {
+      p.stats.delay.textContent = p.which === 'a'
+        ? 'none'
+        : `${R.summary.modeled_sort_delay_ms.toFixed(1)} ms`;
+    }
   }
 
   // ------------------------------------------------------------------ timeline chart
@@ -674,7 +754,7 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
 
   function renderTimeline() {
     const sc = state.scenario, dur = sc.duration_s;
-    const series = [{ name: state.a, R: getRun(sc, state.a) }, { name: state.b, R: getRun(sc, state.b) }];
+    const series = [state.a, state.b, state.c].map(name => ({ name, R: getRun(sc, name) }));
     const W = Math.max(300, svg.clientWidth), H = 170;
     const narrow = W < 700;
     const m = { l: 42, r: narrow ? 14 : 168, t: 16, b: 24 };
@@ -702,13 +782,12 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
       const w = s.R.waiting;
       for (let i = 0; i < w.length; i++) d += (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(w[i]).toFixed(1);
       el('path', { d, style: `fill: none; stroke: var(${COLOR_VAR[s.name]}); stroke-width: 2; stroke-linejoin: round` }, svg);
-      ends.push({ name: i === 0 ? 'Fixed timing' : `Adaptive, ${s.name}`, y: y(w[w.length - 1]) });
+      ends.push({ name: s.name === BASELINE ? 'Fixed timing' : s.name, y: y(w[w.length - 1]) });
     }
     if (!narrow) {                       // direct labels at the line ends, nudged apart
       ends.sort((a, b) => a.y - b.y);
-      if (ends.length === 2 && ends[1].y - ends[0].y < 15) {
-        const mid = (ends[0].y + ends[1].y) / 2;
-        ends[0].y = mid - 7.5; ends[1].y = mid + 7.5;
+      for (let i = 1; i < ends.length; i++) {
+        if (ends[i].y - ends[i - 1].y < 15) ends[i].y = ends[i - 1].y + 15;
       }
       for (const e of ends) {
         const label = el('text', { x: W - m.r + 8, y: e.y + 4, style: 'fill: var(--ink-2); font: 600 12px var(--font-ui)' }, svg);
@@ -749,17 +828,20 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
     });
     hit.addEventListener('pointerleave', () => { cross.setAttribute('visibility', 'hidden'); tip.hidden = true; });
     hit.addEventListener('click', e => seek(timeAt(e.clientX)));
-    $('#legend').replaceChildren(...series.map((s, i) => {
+    $('#legend').replaceChildren(...series.map(s => {
       const span = document.createElement('span');
       span.style.setProperty('--swatch', `var(${COLOR_VAR[s.name]})`);
-      span.textContent = i === 0 ? 'Fixed timing (top)' : `Adaptive, ${s.name} (bottom)`;
+      span.textContent = s.name === BASELINE ? 'Fixed timing' : `Adaptive, ${s.name}`;
       return span;
     }));
   }
 
   // ------------------------------------------------------------------ text
   function updateHeadline() {
-    const sc = state.scenario, A = getRun(sc, state.a).summary, B = getRun(sc, state.b).summary;
+    const sc = state.scenario;
+    const summaries = [state.a, state.b, state.c].map(name => ({
+      name, summary: getRun(sc, name).summary,
+    }));
     const box = $('#headline');
     box.replaceChildren();
     const who = (text, name) => {
@@ -771,13 +853,13 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
     };
     const bold = text => { const b = document.createElement('b'); b.textContent = text; return b; };
     const range = `${clockText(sc.clock_start_s, false)}–${clockText(sc.clock_start_s + sc.duration_s, false)}`;
-    box.append(`The ${A.arrivals.toLocaleString('en-US')} cars that arrived ${range} waited `, bold(`${A.avg_wait_s.toFixed(1)} s`),
-               ' on average with ', who('fixed-timing lights', state.a), ' and ', bold(`${B.avg_wait_s.toFixed(1)} s`),
-               ' with ', who(`adaptive lights (${state.b})`, state.b));
-    if (A.avg_wait_s > 0) {
-      const change = Math.round((B.avg_wait_s - A.avg_wait_s) / A.avg_wait_s * 100);
-      box.append(change === 0 ? ', about the same.' : `: ${Math.abs(change)}% ${change < 0 ? 'less' : 'more'} waiting.`);
-    } else box.append('.');
+    box.append(`The ${summaries[0].summary.arrivals.toLocaleString('en-US')} cars that arrived ${range} waited on average: `);
+    summaries.forEach((entry, index) => {
+      if (index) box.append(index === summaries.length - 1 ? ', and ' : '; ');
+      box.append(who(entry.name === BASELINE ? 'fixed timing' : `adaptive ${entry.name}`, entry.name),
+                 ' ', bold(`${entry.summary.avg_wait_s.toFixed(1)} s`));
+    });
+    box.append('. Adaptive runs include the modeled sorting delay shown below.');
   }
 
   function updateScenarioNote() {
@@ -790,7 +872,8 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
   function draw(wall) {
     const sc = state.scenario, t = state.t;
     panels.forEach(p => {
-      const name = p.which === 'a' ? state.a : state.b, R = getRun(sc, name);
+      const name = ({ a: state.a, b: state.b, c: state.c })[p.which];
+      const R = getRun(sc, name);
       drawStreet(p, R, t, wall);
       updateStats(p, R, t);
     });
@@ -841,28 +924,109 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
   function setScenario(sc) {
     state.scenario = sc;
     state.t = 0;
+    setSortPlaying(false);
+    $('#sort-progress').value = '0';
     try { history.replaceState(null, '', '#' + sc.id); } catch (e) { /* hash is optional */ }
-    updateScenarioNote(); updateHeadline(); renderTimeline();
+    updateScenarioNote(); updateHeadline(); renderTimeline(); renderSortDemo();
     $('#scrub').max = sc.duration_s;
     if (state.playing) setPlaying(true); else setPlaying(false);
   }
-  function setAlgorithm(which, name) {
-    state[which] = name;
-    const p = panels.find(x => x.which === which);
-    p.swatch.style.setProperty('--swatch', `var(${COLOR_VAR[name]})`);
-    if (p.select) p.select.value = name;
-    updateHeadline(); renderTimeline(); redraw();
+
+  const sortActions = {
+    start: 'Start with the same unsorted lane.',
+    compare_children: 'Compare the two child priorities.',
+    compare_parent: 'Compare the parent with its larger child.',
+    sift_down: 'Move the larger child up the heap.',
+    place_item: 'Place the saved item in the heap.',
+    extract_max: 'Move the largest item into the sorted suffix.',
+    choose_pivot: 'Choose a random pivot and move it to the end.',
+    partition_compare: 'Compare this car with the pivot.',
+    partition_swap: 'Move a smaller-priority key to the left partition.',
+    pivot_placed: 'Put the pivot in its final sorted position.',
+    complete: 'Finished: both algorithms produce the same priority order.',
+  };
+  let sortTimer = 0;
+  function setSortPlaying(on) {
+    if (sortTimer) window.clearInterval(sortTimer);
+    sortTimer = 0;
+    $('#sort-play').textContent = on ? 'Pause steps' : 'Play steps';
+    if (on) {
+      const progress = $('#sort-progress');
+      const demo = state.scenario.runs[BASELINE].sorting_demo;
+      if (!demo) {
+        $('#sort-play').textContent = 'Play steps';
+        return;
+      }
+      const frameCount = Math.max(...Object.values(demo.algorithms).map(a => a.frames.length));
+      const increment = Math.max(1, Math.ceil(1000 / Math.max(frameCount - 1, 1)));
+      sortTimer = window.setInterval(() => {
+        const next = Math.min(1000, Number(progress.value) + increment);
+        progress.value = String(next);
+        renderSortDemo();
+        if (next >= 1000) setSortPlaying(false);
+      }, 220);
+    }
+  }
+  function renderSortDemo() {
+    const demo = state.scenario.runs[BASELINE].sorting_demo;
+    const note = $('#sort-demo-note');
+    if (!demo) {
+      note.textContent = 'No lane with enough queued cars was recorded for a step-by-step example in this scenario.';
+      $('#sort-play').disabled = true;
+      $('#sort-step').disabled = true;
+      $('#sort-progress').disabled = true;
+      return;
+    }
+    $('#sort-play').disabled = false;
+    $('#sort-step').disabled = false;
+    $('#sort-progress').disabled = false;
+    note.textContent = `${demo.items.length} cars from a recorded lane. Bar height represents priority; the green suffix marks HeapSort items already extracted. Modeled traffic delay uses ${Math.round(G.sort_delay_per_operation_s * 1000)} ms per comparison or list write (illustrative, not measured hardware time).`;
+    const progress = Number($('#sort-progress').value) / 1000;
+    const itemById = new Map(demo.items.map(item => [item.id, item]));
+    for (const [name, prefix] of [['HeapSort', 'heap'], ['QuickSort', 'quick']]) {
+      const algorithm = demo.algorithms[name];
+      const frameIndex = Math.round(progress * (algorithm.frames.length - 1));
+      const frame = algorithm.frames[frameIndex];
+      const bars = frame.order.map((id, index) => {
+        const item = itemById.get(id);
+        const bar = document.createElement('div');
+        bar.className = 'sort-bar';
+        bar.style.setProperty('--sort-color', `var(${COLOR_VAR[name]})`);
+        if (frame.indices && frame.indices.includes(index)) bar.classList.add('active');
+        if (frame.pivot_index === index) bar.classList.add('pivot');
+        if (name === 'HeapSort' && Number.isInteger(frame.active_size) && index >= frame.active_size) {
+          bar.classList.add('sorted');
+        }
+        const fill = document.createElement('div');
+        fill.className = 'sort-bar-fill';
+        fill.style.height = `${Math.max(8, item.rank / demo.items.length * 100)}%`;
+        const label = document.createElement('span');
+        label.className = 'sort-bar-label';
+        label.textContent = `#${id}`;
+        bar.append(fill, label);
+        return bar;
+      });
+      $(`#${prefix}-bars`).replaceChildren(...bars);
+      $(`#${prefix}-action`).textContent = sortActions[frame.action] || frame.action;
+      $(`#${prefix}-counts`).textContent =
+        `${algorithm.comparisons.toLocaleString('en-US')} comparisons · ${algorithm.writes.toLocaleString('en-US')} writes`;
+    }
+    const maxFrames = Math.max(...Object.values(demo.algorithms).map(a => a.frames.length));
+    $('#sort-step-label').textContent = `Step ${Math.round(progress * (maxFrames - 1)) + 1} / ${maxFrames}`;
   }
   segmented($('#scenarios'), scenarios.map(s => ({ label: s.title, value: s })), state.scenario, setScenario);
   segmented($('#speeds'), SPEEDS.map(s => ({ label: s + '×', value: s })), state.speed, v => { state.speed = v; });
-  for (const p of panels.filter(x => x.select)) {
-    for (const name of DATA.sorting_algorithms) {
-      const opt = document.createElement('option');
-      opt.value = name; opt.textContent = name;
-      p.select.appendChild(opt);
-    }
-    p.select.addEventListener('change', () => setAlgorithm(p.which, p.select.value));
-  }
+  $('#sort-play').addEventListener('click', () => setSortPlaying(!sortTimer));
+  $('#sort-step').addEventListener('click', () => {
+    const demo = state.scenario.runs[BASELINE].sorting_demo;
+    if (!demo) return;
+    const maxFrames = Math.max(...Object.values(demo.algorithms).map(a => a.frames.length));
+    const increment = Math.max(1, Math.ceil(1000 / Math.max(maxFrames - 1, 1)));
+    const progress = $('#sort-progress');
+    progress.value = String(Math.min(1000, Number(progress.value) + increment));
+    renderSortDemo();
+  });
+  $('#sort-progress').addEventListener('input', renderSortDemo);
   $('#play').addEventListener('click', () => setPlaying(!state.playing));
   $('#scrub').addEventListener('input', e => seek(Number(e.target.value)));
   document.addEventListener('keydown', e => {
@@ -892,20 +1056,18 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
     new ResizeObserver(() => { cancelAnimationFrame(pending); pending = requestAnimationFrame(onResize); }).observe($('.page'));
   } else window.addEventListener('resize', onResize);
 
-  $('#data-note').textContent = `Recorded with seed ${DATA.seed} from the Monte Carlo dataset: fixed timing plus ` +
-    `${DATA.sorting_algorithms.length} adaptive runs (one per sorting algorithm), ${scenarios.length} scenarios, ` +
-    `${scenarios[0].duration_s / 60} minutes each. Emergency vehicles are left out of these recordings.`;
+  $('#data-note').textContent = `Recorded with seed ${DATA.seed} from the Monte Carlo dataset: fixed timing, HeapSort, and QuickSort runs across ` +
+    `${scenarios.length} scenarios (${scenarios[0].duration_s / 60} minutes each). Adaptive runs add an illustrative ${Math.round(G.sort_delay_per_operation_s * 1000)} ms per sorting operation. Emergency vehicles are left out.`;
 
   // first frame: a realistic still at the start of the window
   readTheme();
   panels.forEach(p => {
-    const name = p.which === 'a' ? state.a : state.b;
-    if (p.select) p.select.value = name;
+    const name = ({ a: state.a, b: state.b, c: state.c })[p.which];
     p.swatch.style.setProperty('--swatch', `var(${COLOR_VAR[name]})`);
     sizePanel(p);
   });
   $('#scrub').max = state.scenario.duration_s;
-  updateScenarioNote(); updateHeadline(); renderTimeline();
+  updateScenarioNote(); updateHeadline(); renderTimeline(); renderSortDemo();
   redraw();
   // A small handle for scripted checks and for presenting from the browser console.
   window.corridorVisualizer = {

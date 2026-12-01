@@ -73,12 +73,21 @@ class Vehicle:
 class Intersection:
     """One signalized intersection: avenue lanes (MAIN) and cross-street lanes (CROSS)."""
 
-    def __init__(self, index, priority_lanes, sorter):
-        lane_type = PriorityLane if priority_lanes else FifoLane
+    def __init__(self, index, priority_lanes, sorter, sort_delay_per_operation_s=0.0,
+                 sort_sample_callback=None):
         self.index = index
-        lane_args = (sorter,) if priority_lanes else ()
-        self.lanes = {MAIN: [lane_type(*lane_args) for _ in range(cfg.MAIN_LANES)],
-                      CROSS: [lane_type(*lane_args) for _ in range(cfg.CROSS_LANES)]}
+        if priority_lanes:
+            self.lanes = {
+                MAIN: [PriorityLane(sorter, sort_delay_per_operation_s, sort_sample_callback,
+                                    index * 100 + lane)
+                       for lane in range(cfg.MAIN_LANES)],
+                CROSS: [PriorityLane(sorter, sort_delay_per_operation_s, sort_sample_callback,
+                                     index * 100 + cfg.MAIN_LANES + lane)
+                        for lane in range(cfg.CROSS_LANES)],
+            }
+        else:
+            self.lanes = {MAIN: [FifoLane() for _ in range(cfg.MAIN_LANES)],
+                          CROSS: [FifoLane() for _ in range(cfg.CROSS_LANES)]}
         self.emergency = EmergencyHeap()
         self.signal = MAIN              # approach with green right now; None during clearance
         self.max_queue = 0
@@ -206,7 +215,8 @@ def load_vehicles(path=None, start_s=0.0, end_s=86400.0):
 
 
 def run_corridor(vehicles, controller="Adaptive + green wave", start_s=None, end_s=None,
-                 drain_s=7200, recorder=None, sorting_algorithm="HeapSort"):
+                 drain_s=7200, recorder=None, sorting_algorithm="HeapSort",
+                 sort_delay_per_operation_s=0.0):
     """Simulate the corridor with one controller.
 
     vehicles  DataFrame of Monte Carlo rows (columns in SIM_COLUMNS)
@@ -215,14 +225,21 @@ def run_corridor(vehicles, controller="Adaptive + green wave", start_s=None, end
     recorder  optional trace.TraceRecorder: writes down every queue join, lane change,
               release, and signal change for the visualizer. It never changes the result.
     sorting_algorithm  lane-priority sort used by priority-lane controllers
+    sort_delay_per_operation_s  optional modeled delay per comparison or list write
     """
+    if not math.isfinite(sort_delay_per_operation_s) or sort_delay_per_operation_s < 0:
+        raise ValueError("sort_delay_per_operation_s must be a finite non-negative number")
     try:
         sorter = SORTING_ALGORITHMS[sorting_algorithm]
     except KeyError:
         raise ValueError(f"Unknown sorting algorithm {sorting_algorithm!r}; "
                          f"choose from {', '.join(SORTING_ALGORITHMS)}") from None
+    if sort_delay_per_operation_s and sorting_algorithm == "Timsort":
+        raise ValueError("Modeled sort delay is available for HeapSort and QuickSort only")
     controllers = [CONTROLLERS[controller](k) for k in range(cfg.N_INTERSECTIONS)]
-    corridor = [Intersection(k, controllers[0].uses_priority_lanes, sorter)
+    sample_callback = getattr(recorder, "sorting_input", None)
+    corridor = [Intersection(k, controllers[0].uses_priority_lanes, sorter,
+                             sort_delay_per_operation_s, sample_callback)
                 for k in range(cfg.N_INTERSECTIONS)]
     for k, ctrl in enumerate(controllers):
         ctrl.attach(corridor[k])
@@ -253,7 +270,8 @@ def run_corridor(vehicles, controller="Adaptive + green wave", start_s=None, end
     headway = cfg.SAT_HEADWAY_S
     stop_threshold = cfg.STOP_THRESHOLD_S
     pairs = list(zip(corridor, controllers))
-    t = int(start_s)
+    time_step_s = 0.1 if sort_delay_per_operation_s else 1.0
+    t = float(start_s)
     t_stop = int(end_s) + drain_s
 
     def release(x, lane, vehicle, tick):
@@ -339,7 +357,8 @@ def run_corridor(vehicles, controller="Adaptive + green wave", start_s=None, end
             if emergency is not None:
                 emergency_approach, emergency_lane, vehicle = emergency
                 yielding_approach = CROSS if emergency_approach == MAIN else MAIN
-                if emergency_lane.next_release <= t and vehicle.emergency_ready_at <= t:
+                if (emergency_lane.next_release <= t and vehicle.emergency_ready_at <= t
+                        and emergency_lane.sort_ready_at <= t):
                     emergency_lane.remove(vehicle)
                     x.emergency_clear_until = t + cfg.EMERGENCY_CROSSING_S
                     x.clearing_approach = emergency_approach
@@ -353,10 +372,10 @@ def run_corridor(vehicles, controller="Adaptive + green wave", start_s=None, end
             for lane in x.lanes[signal]:                            # 3. discharge
                 if any(vehicle.emergency for vehicle in lane.queue):
                     continue
-                if lane.queue and lane.next_release <= t:
+                if lane.queue and lane.next_release <= t and lane.sort_ready_at <= t:
                     v = lane.pop()
                     release(x, lane, v, t)
-        t += 1
+        t += time_step_s
         if t >= end_s and in_system == 0 and not pending:
             break
 
@@ -369,6 +388,29 @@ def run_corridor(vehicles, controller="Adaptive + green wave", start_s=None, end
         for lane in approach_lanes
         if isinstance(lane, PriorityLane)
     )
+    metrics["modeled_sort_delay_s"] = sum(
+        lane.modeled_sort_delay_s
+        for intersection in corridor
+        for approach_lanes in intersection.lanes.values()
+        for lane in approach_lanes
+        if isinstance(lane, PriorityLane)
+    )
+    metrics["sorting_operations"] = sum(
+        lane.sorting_operations
+        for intersection in corridor
+        for approach_lanes in intersection.lanes.values()
+        for lane in approach_lanes
+        if isinstance(lane, PriorityLane)
+    )
+    sorting_calls = sum(
+        lane.sort_count
+        for intersection in corridor
+        for approach_lanes in intersection.lanes.values()
+        for lane in approach_lanes
+        if isinstance(lane, PriorityLane)
+    )
+    metrics["modeled_sort_delay_per_sort_s"] = (
+        metrics["modeled_sort_delay_s"] / sorting_calls if sorting_calls else 0.0)
     per_vehicle = pd.DataFrame({
         "vehicle_id": [v.vid for v in fleet],
         "approach": [v.approach for v in fleet],

@@ -2,11 +2,13 @@
 
 **CSCI 377** · Yinson Tso, Pavel Jimenez-Bravo
 
-This is a Python simulation of a 5-light avenue corridor. It compares a fixed-timing
+This is a Python simulation of a 5-light 3rd Avenue corridor. It compares a fixed-timing
 baseline against adaptive controllers built from the algorithms in the project PDF:
 HeapSort lane ordering, greedy phase allocation, and green-wave offsets. The separate
-visualizer shows normal fixed-timing lights above the adaptive corridor, where you can switch
-the lane-sorting algorithm (HeapSort or QuickSort). The core simulation also models
+visualizer shows fixed timing alongside two adaptive runs, one using HeapSort and one
+using QuickSort, with animated sorting-step comparisons. The adaptive visualizer runs
+include an illustrative delay per sorting operation so their traffic effects can be compared.
+The core simulation also models
 emergency vehicles (center lane, cars move aside); the visualizer leaves them out.
 Traffic demand comes from **real NYC DOT counts**. The 1,000,000 vehicle records the project
 calls for are produced from
@@ -19,7 +21,7 @@ pip install -r requirements.txt
 python build_dataset.py      # ~20 s  download NYC data, clean it, generate 1,000,000 vehicles
 python run_demo.py           # ~45 s  CORE DEMO: corridor simulation, 4 controllers, stress test
 python run_benchmarks.py     # ~2.5 min  FULL SUITE: the PDF's benchmark table (--quick: under a minute)
-python run_visualizer.py     # ~10 s  VISUALIZER: fixed timing vs adaptive (HeapSort or QuickSort)
+python run_visualizer.py     # ~45 s  VISUALIZER: fixed timing vs adaptive HeapSort and QuickSort
 python -m unittest discover -s tests -v    # correctness tests
 ```
 
@@ -72,16 +74,20 @@ The code is split so the team can decide what to present. Both levels share the
 
 ## The visualizer (`run_visualizer.py`)
 
-`python run_visualizer.py` takes about 10 seconds, then opens `visualizer/index.html` in your
+`python run_visualizer.py` takes about 45 seconds, then opens `visualizer/index.html` in your
 browser. Two corridors, one above the other, replay the simulation second by second with
 exactly the same cars (emergency vehicles left out):
 
 - **Top, always the same:** normal traffic. The fixed-timing baseline (90-second plan,
   uncoordinated offsets, first-come-first-served lanes, no sorting).
-- **Bottom, the dropdown:** the adaptive greedy controller (no green wave), with its lanes sorted by HeapSort
-  or QuickSort. Both give the same order, so the cars move the same way; the
-  **Sort CPU** stat shows the time each spent sorting. (Timsort is compared in the
-  benchmarks only.)
+- **Adaptive HeapSort and QuickSort corridors:** both use the same arrivals, controller,
+  and priority rule. Their sorting algorithms produce the same final vehicle order, but
+  their operation counts differ. The visualizer models a 10 ms delay per comparison or
+  list write so the effect of sorting work can be seen in traffic. This is illustrative,
+  not measured hardware latency. **Sort CPU** and **Mean delay / sort** distinguish measured
+  runtime from the simulation assumption. (Timsort is compared in the benchmarks only.)
+- **Sorting steps:** paired bar views animate HeapSort's heapify/extract process and
+  QuickSort's pivot/partition process on the same captured lane queue.
 - **Three 30-minute scenarios:** the evening rush (Wednesday 5:00-5:30 pm, the busiest half
   hour in the dataset), the 1.5x stress test from `run_demo.py`, and a quiet night (2:00-2:30 am).
 - **Street view:** stop lines show each signal; queues build and clear.
@@ -89,7 +95,8 @@ exactly the same cars (emergency vehicles left out):
   time), and a chart of queued cars for both corridors. Click the chart to jump in time.
 - Shortcuts: Space play/pause, arrows 10 s, Shift + arrows 1 min.
 
-**It replays; it doesn't re-simulate.** `run_corridor(..., recorder=...)` writes down every queue
+`run_visualizer.py` simulates each adaptive run with the illustrative sorting delay above.
+**The browser replays; it doesn't re-simulate.** `run_corridor(..., recorder=...)` writes down every queue
 join, release, lane change, and signal change (`corridor/trace.py`), and the page only draws those
 recordings. Tests check that a recording matches its simulation, including lane changes; ordinary
 traffic stops on red and yields during emergency crossings, and each lane keeps the 2 s saturation
@@ -97,8 +104,7 @@ headway. The folder works offline;
 without internet the page falls back to the system font.
 
 The four-controller comparison and its reported results are produced by `run_demo.py`; the
-visualizer shows fixed baseline vs adaptive (greedy only) and lets you swap
-the sorting algorithm inside the adaptive one.
+visualizer separately compares fixed timing against adaptive HeapSort and QuickSort runs.
 
 ## Where each part of the PDF lives
 

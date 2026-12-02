@@ -20,7 +20,7 @@ import pandas as pd  # noqa: E402
 from corridor import benchmarks, config, monte_carlo, simulation, trace  # noqa: E402
 from corridor.data_pipeline import HOUR_COLS, normalize_street, split_direction  # noqa: E402
 from corridor.queues import EmergencyHeap, FifoLane, PriorityLane  # noqa: E402
-from corridor.sorting import SORTING_ALGORITHMS, heapsort, quicksort, timsort  # noqa: E402
+from corridor.sorting import SORTING_ALGORITHMS, SortMetrics, heapsort, quicksort, timsort  # noqa: E402
 
 
 def fake_pools():
@@ -54,6 +54,21 @@ class SortingTests(unittest.TestCase):
             data = list(items)
             fn(data)
             self.assertEqual(data, sorted(items))
+
+    def test_instrumented_sorts_report_operations_and_steps(self):
+        source = [(key, vid) for key, vid in ((5, 1), (2, 2), (8, 3), (1, 4), (6, 5), (3, 6))]
+        expected = sorted(source)
+        for sorter in (heapsort, quicksort):
+            data = list(source)
+            stats = SortMetrics()
+            frames = []
+            sorter(data, stats=stats, observer=lambda values, action, details:
+                   frames.append((action, list(values), details)), rng=random.Random(12))
+            self.assertEqual(data, expected)
+            self.assertGreater(stats.comparisons, 0)
+            self.assertGreater(stats.writes, 0)
+            self.assertTrue(frames)
+            self.assertEqual(frames[0][0], "start")
 
 
 class QueueTests(unittest.TestCase):
@@ -95,6 +110,17 @@ class QueueTests(unittest.TestCase):
                 lane.push(car, now=10.0)
             lane.reorder(now=10.0)
             self.assertEqual([lane.pop().vid for _ in range(3)], [3, 1, 2])
+
+    def test_priority_lane_tracks_modeled_sorting_delay(self):
+        lane = PriorityLane(sort_delay_per_operation_s=0.01)
+        for vid, queued_at in ((1, 0), (2, 1), (3, 2), (4, 3), (5, 4), (6, 5)):
+            lane.push(self.car(vid, queued_at), now=10.0)
+
+        lane.reorder(now=10.0)
+
+        self.assertGreater(lane.sort_ready_at, 10.0)
+        self.assertAlmostEqual(lane.modeled_sort_delay_s,
+                               lane.sorting_operations * 0.01)
 
     def test_emergency_heap_root_is_earliest_eta_with_lazy_removal(self):
         heap = EmergencyHeap()
@@ -160,6 +186,33 @@ class GeneratorAndSimulationTests(unittest.TestCase):
         self.assertGreater(traffic["is_emergency"].sum(), 5)
         adaptive = simulation.run_corridor(traffic, "Adaptive + green wave").metrics
         self.assertEqual(adaptive["preemptions"], 0)
+
+    def test_simulation_applies_requested_sort_delay(self):
+        traffic = pd.DataFrame([
+            [vid, 0.0, 0, "cross", 1, 20.0 + vid / 10, 0, "off_peak"]
+            for vid in range(1, 31)
+        ], columns=simulation.SIM_COLUMNS)
+
+        results = {
+            name: simulation.run_corridor(
+                traffic, "Adaptive (greedy only)", start_s=0, end_s=120, drain_s=240,
+                sorting_algorithm=name, sort_delay_per_operation_s=0.01,
+            )
+            for name in ("HeapSort", "QuickSort")
+        }
+
+        for result in results.values():
+            self.assertGreater(result.metrics["sorting_operations"], 0)
+            self.assertGreater(result.metrics["modeled_sort_delay_s"], 0)
+        self.assertNotEqual(results["HeapSort"].metrics["avg_wait_s"],
+                            results["QuickSort"].metrics["avg_wait_s"])
+
+    def test_simulation_rejects_invalid_sort_delay(self):
+        traffic = pd.DataFrame([
+            [1, 0.0, 0, "main", 1, 20.0, 0, "off_peak"],
+        ], columns=simulation.SIM_COLUMNS)
+        with self.assertRaisesRegex(ValueError, "finite non-negative"):
+            simulation.run_corridor(traffic, sort_delay_per_operation_s=-0.1)
 
     def test_queued_cars_yield_to_an_emergency_vehicle_and_trace_the_lane_change(self):
         traffic = pd.DataFrame([
@@ -301,6 +354,23 @@ class VisualizerTraceTests(unittest.TestCase):
         self.assertEqual(len(packed["waiting"]), end - start)
         self.assertEqual(len(packed["signals"]), config.N_INTERSECTIONS)
         self.assertTrue(all(light[0][0] <= -3000 for light in packed["signals"]))   # state known from the start
+
+    def test_sorting_demo_records_distinct_steps_with_same_final_order(self):
+        recorder = trace.TraceRecorder()
+        sample = [(float(key), vid, object()) for key, vid in
+                  ((5, 1), (2, 2), (8, 3), (1, 4), (6, 5), (3, 6))]
+        self.assertTrue(recorder.sorting_input(sample))
+        demo = trace._sorting_demo(recorder.sorting_sample)
+        heap = demo["algorithms"]["HeapSort"]
+        quick = demo["algorithms"]["QuickSort"]
+        heap_final = heap["frames"][-1]["order"]
+        quick_final = quick["frames"][-1]["order"]
+        self.assertEqual(heap_final, quick_final)
+        self.assertNotEqual(heap["frames"], quick["frames"])
+        json.dumps(demo)
+
+    def test_visualizer_geometry_uses_3rd_avenue_label(self):
+        self.assertEqual(trace.geometry()["main_road_label"], "3rd Ave")
 
 
 if __name__ == "__main__":

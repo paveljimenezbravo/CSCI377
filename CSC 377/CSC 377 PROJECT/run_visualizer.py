@@ -6,10 +6,11 @@ VISUALIZER: normal fixed-timing lights vs the adaptive corridor, per sorting alg
          Rush hour x1.5   the run_demo.py stress test, 5:00-5:30 pm
          Late night       real weekday demand, 2:00-2:30 am
   2. run the fixed-timing baseline (normal lights, first come first served) and the
-     adaptive greedy controller once per sorting algorithm (HeapSort, QuickSort),
-     all on exactly the same vehicles, recording queue joins, releases, and
-     signal changes (corridor/trace.py). Emergency vehicles are left out of the
-     visualizer's traffic; run_demo.py still includes them.
+     adaptive greedy controller with HeapSort and QuickSort, on the same vehicles.
+     Adaptive runs include the illustrative per-operation delay configured in
+     corridor/config.py. Queue joins, releases, and signal changes are recorded
+     in corridor/trace.py. Emergency vehicles are left out of the visualizer's
+     traffic; run_demo.py still includes them.
   3. write visualizer/trace.js and open visualizer/index.html in the browser
 
 The page only replays these recordings, so what you watch is exactly the

@@ -60,6 +60,42 @@ CSC 377 PROJECT/
 └── tests/test_core.py
 ```
 
+## Project components
+
+The project has a data-generation path, a simulation engine, and separate ways to
+compare or visualize its results:
+
+- **Dataset generation:** `build_dataset.py` calls `corridor/data_pipeline.py` to
+  download and clean NYC DOT counts, then `corridor/monte_carlo.py` uses those
+  counts to generate individual vehicle records. The column meanings and
+  cleaning decisions are in `data/README.md`.
+- **Configuration:** `corridor/config.py` centralizes the corridor geometry,
+  signal timings, demand-generation settings, and modeling assumptions.
+- **Vehicles, lanes, and sorting:** `corridor/simulation.py` models vehicles and
+  intersections; `corridor/queues.py` provides first-in-first-out lanes,
+  priority-sorted lanes, and an emergency-vehicle min-heap. Priority lanes sort
+  by waiting-time priority (with an emergency bonus in the core simulation) and
+  use vehicle ID to break ties. The sorting implementations and their optional
+  comparison/write counters are in `corridor/sorting.py`.
+- **Signal controllers:** `corridor/controllers.py` contains the fixed-timing
+  baseline and adaptive controller. The adaptive controller chooses a green
+  using weighted waiting queues, can coordinate greens for a platoon, and has
+  optional emergency preemption.
+- **Simulation runs:** `run_demo.py` runs the core controller comparisons and
+  stress scenario. `corridor/simulation.py` advances the simulation, moves cars
+  between lights according to their speeds, and collects wait and throughput
+  metrics.
+- **Algorithm benchmarks:** `run_benchmarks.py` exercises supported operations
+  and data structures at different input sizes and orders. The harness is in
+  `corridor/benchmarks.py`; `corridor/plotting.py` creates result charts.
+- **Visualizer:** `run_visualizer.py` records fixed-timing, HeapSort, and
+  QuickSort runs. `corridor/trace.py` captures events without changing the
+  simulation, and `visualizer/index.html` with generated `visualizer/trace.js`
+  replays those records in the browser.
+- **Results and tests:** `data/` contains source and generated datasets;
+  `results/` contains script outputs; `tests/test_core.py` checks the simulation,
+  algorithms, and trace behavior.
+
 ## Two levels, so you can choose
 
 The code is split so the team can decide what to present. Both levels share the
@@ -75,25 +111,42 @@ The code is split so the team can decide what to present. Both levels share the
 ## The visualizer (`run_visualizer.py`)
 
 `python run_visualizer.py` takes about 45 seconds, then opens `visualizer/index.html` in your
-browser. Two corridors, one above the other, replay the simulation second by second with
-exactly the same cars (emergency vehicles left out):
+browser. Three corridors replay the same normal-traffic arrivals second by second
+(emergency vehicles are left out):
 
 - **Top, always the same:** normal traffic. The fixed-timing baseline (90-second plan,
   uncoordinated offsets, first-come-first-served lanes, no sorting).
-- **Adaptive HeapSort and QuickSort corridors:** both use the same arrivals, controller,
-  and priority rule. Their sorting algorithms produce the same final vehicle order, but
-  their operation counts differ. The visualizer models a 10 ms delay per comparison or
-  list write so the effect of sorting work can be seen in traffic. This is illustrative,
-  not measured hardware latency. **Sort CPU** and **Mean delay / sort** distinguish measured
-  runtime from the simulation assumption. (Timsort is compared in the benchmarks only.)
+- **Middle and bottom:** adaptive HeapSort and QuickSort corridors. They use the same arrivals,
+  greedy adaptive controller, and priority rule. Their sorting algorithms produce the same
+  final vehicle order, but their operation counts differ. The visualizer models a 10 ms delay
+  per comparison or list write so the effect of sorting work can be seen in traffic. This is illustrative,
+  not measured hardware latency. **Measured sort time** is the elapsed time around the
+  Python sorting calls. **Mean delay / sort** is instead the average simulated delay for
+  one executed lane sort (the queue must contain at least two cars), based on the operation
+  counts and 10 ms assumption. (Timsort is compared in the benchmarks only.)
 - **Sorting steps:** paired bar views animate HeapSort's heapify/extract process and
-  QuickSort's pivot/partition process on the same captured lane queue.
+  QuickSort's pivot/partition process on the same captured lane queue. A bar is one car;
+  its height shows its priority rank. Blue marks active indices, amber the QuickSort pivot,
+  and green the HeapSort sorted suffix. These views demonstrate sorting, not cars moving on
+  the road.
 - **Three 30-minute scenarios:** the evening rush (Wednesday 5:00-5:30 pm, the busiest half
   hour in the dataset), the 1.5x stress test from `run_demo.py`, and a quiet night (2:00-2:30 am).
-- **Street view:** stop lines show each signal; queues build and clear.
-- **Live numbers** under each corridor (average wait, cars queued, trips finished, sorting CPU
-  time), and a chart of queued cars for both corridors. Click the chart to jump in time.
+- **Street view:** stop lines show each signal; queues build and clear along 3rd Ave.
+- **Live numbers** under each corridor show average wait for finished trips, cars queued now,
+  and trips finished. Adaptive corridors also show measured sort time and mean modeled delay
+  per sort; the fixed baseline does no sorting, so its sort time is zero. The chart compares
+  queued cars in all three corridors. Click the chart to jump in time.
 - Shortcuts: Space play/pause, arrows 10 s, Shift + arrows 1 min.
+
+The two sort metrics answer different questions. **Measured sort time** is total elapsed
+wall-clock time accumulated around the Python sorting calls, so it can vary with the computer
+and run. **Mean delay / sort** is an assumed simulation cost: total modeled sorting delay
+divided by the number of executed lane sorts (a lane is sorted only when it has at least two
+cars). Each comparison and list write adds 10 ms; for example, 20 comparisons and 10 writes
+produce 300 ms of modeled delay for that sort. The delay holds the lane before releases, which
+can shift car departures, queue lengths, and subsequent arrivals. It is a way to make the
+algorithm-work difference visible, not a claim about real traffic or the algorithms' hardware
+latency.
 
 `run_visualizer.py` simulates each adaptive run with the illustrative sorting delay above.
 **The browser replays; it doesn't re-simulate.** `run_corridor(..., recorder=...)` writes down every queue

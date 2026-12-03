@@ -16,8 +16,26 @@ those counts by **Monte Carlo simulation**.
 
 ## Quick start
 
+Create and activate a virtual environment first:
+
+**macOS / Linux**
+
 ```bash
-pip install -r requirements.txt
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+**Windows PowerShell**
+
+```powershell
+py -m venv .venv
+.venv\Scripts\Activate.ps1
+```
+
+Then install the dependencies and run the project:
+
+```bash
+python -m pip install -r requirements.txt
 python build_dataset.py      # ~20 s  download NYC data, clean it, generate 1,000,000 vehicles
 python run_demo.py           # ~45 s  CORE DEMO: corridor simulation, 4 controllers, stress test
 python run_benchmarks.py     # ~2.5 min  FULL SUITE: the PDF's benchmark table (--quick: under a minute)
@@ -180,8 +198,10 @@ visualizer separately compares fixed timing against adaptive HeapSort and QuickS
 
 ## The dataset in one paragraph
 
-The NYC data (`btm5-ppia`) has 42,756 rows. Each row is one street segment, one direction,
-one day, with 24 hourly counts, adding up to **451 million counted vehicles** from
+The original dataset is NYC DOT's
+[Traffic Volume Counts (Historical)](https://data.cityofnewyork.us/Transportation/Traffic-Volume-Counts-Historical-/btm5-ppia/about_data)
+(`btm5-ppia`). It has 42,756 rows. Each row is one street segment, one direction, one day,
+with 24 hourly counts, adding up to **451 million counted vehicles** from
 2012-2021. That's plenty of volume, but **no individual vehicles**. The Monte Carlo
 generator closes the gap:
 

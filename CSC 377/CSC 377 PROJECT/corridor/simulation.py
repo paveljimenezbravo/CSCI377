@@ -207,13 +207,6 @@ class SimResult:
     vehicles: pd.DataFrame          # one row per vehicle: wait, stops, finish time, ...
 
 
-def load_vehicles(path=None, start_s=0.0, end_s=86400.0):
-    """Vehicles from the Monte Carlo CSV whose arrival falls in [start_s, end_s)."""
-    frame = pd.read_csv(path or cfg.VEHICLES_CSV, usecols=SIM_COLUMNS)
-    in_window = (frame["sim_time_s"] >= start_s) & (frame["sim_time_s"] < end_s)
-    return frame[in_window].reset_index(drop=True)
-
-
 def run_corridor(vehicles, controller="Adaptive + green wave", start_s=None, end_s=None,
                  drain_s=7200, recorder=None, sorting_algorithm="HeapSort",
                  sort_delay_per_operation_s=0.0):

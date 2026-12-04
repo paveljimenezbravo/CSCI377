@@ -1,31 +1,31 @@
 operation,structure,order,big_o,from_n,to_n,growth_exponent
-insert,list.append,random,O(1),100000,1000000,0.064
-insert,heapq.heappush,random,O(log n),100000,1000000,0.411
-insert,bisect.insort,random,O(n),100000,1000000,0.973
-insert,list.append,sorted,O(1),100000,1000000,0.039
-insert,heapq.heappush,sorted,O(log n),100000,1000000,0.317
-insert,bisect.insort,sorted,O(n),100000,1000000,0.003
-insert,list.append,reversed,O(1),100000,1000000,0.094
-insert,heapq.heappush,reversed,O(log n),100000,1000000,0.267
-insert,bisect.insort,reversed,O(n),100000,1000000,0.983
-delete,list.pop(0),random,O(n),100000,1000000,1.006
-delete,deque.popleft,random,O(1),100000,1000000,0.279
-delete,heapq.heappop,random,O(log n),100000,1000000,0.441
-delete,list.pop(0),sorted,O(n),100000,1000000,1.005
-delete,deque.popleft,sorted,O(1),100000,1000000,-0.035
-delete,heapq.heappop,sorted,O(log n),100000,1000000,0.2
+insert,list.append,random,O(1),100000,1000000,0.061
+insert,heapq.heappush,random,O(log n),100000,1000000,0.186
+insert,bisect.insort,random,O(n),100000,1000000,0.975
+insert,list.append,sorted,O(1),100000,1000000,0.057
+insert,heapq.heappush,sorted,O(log n),100000,1000000,0.169
+insert,bisect.insort,sorted,O(n),100000,1000000,0.008
+insert,list.append,reversed,O(1),100000,1000000,0.045
+insert,heapq.heappush,reversed,O(log n),100000,1000000,0.176
+insert,bisect.insort,reversed,O(n),100000,1000000,0.989
+delete,list.pop(0),random,O(n),100000,1000000,1.02
+delete,deque.popleft,random,O(1),100000,1000000,0.558
+delete,heapq.heappop,random,O(log n),100000,1000000,0.391
+delete,list.pop(0),sorted,O(n),100000,1000000,1.004
+delete,deque.popleft,sorted,O(1),100000,1000000,0.059
+delete,heapq.heappop,sorted,O(log n),100000,1000000,0.307
 delete,list.pop(0),reversed,O(n),100000,1000000,1.003
-delete,deque.popleft,reversed,O(1),100000,1000000,-0.011
-delete,heapq.heappop,reversed,O(log n),100000,1000000,0.043
-search,dict lookup,random,O(1),100000,1000000,0.285
-search,binary search,random,O(log n),100000,1000000,0.275
-search,linear scan,random,O(n),100000,1000000,1.261
-sort,HeapSort,random,O(n log n),100000,1000000,1.199
-sort,QuickSort,random,O(n log n),100000,1000000,1.147
-sort,Timsort,random,O(n log n),100000,1000000,1.209
-sort,HeapSort,sorted,O(n log n),100000,1000000,1.048
-sort,QuickSort,sorted,O(n log n),100000,1000000,1.048
-sort,Timsort,sorted,O(n log n),100000,1000000,0.651
-sort,HeapSort,reversed,O(n log n),100000,1000000,1.067
-sort,QuickSort,reversed,O(n log n),100000,1000000,1.064
-sort,Timsort,reversed,O(n log n),100000,1000000,0.694
+delete,deque.popleft,reversed,O(1),100000,1000000,0.051
+delete,heapq.heappop,reversed,O(log n),100000,1000000,0.055
+search,dict lookup,random,O(1),100000,1000000,0.728
+search,binary search,random,O(log n),100000,1000000,0.392
+search,linear scan,random,O(n),100000,1000000,1.454
+sort,HeapSort,random,O(n log n),100000,1000000,1.154
+sort,QuickSort,random,O(n log n),100000,1000000,1.111
+sort,Timsort,random,O(n log n),100000,1000000,1.065
+sort,HeapSort,sorted,O(n log n),100000,1000000,1.04
+sort,QuickSort,sorted,O(n log n),100000,1000000,0.994
+sort,Timsort,sorted,O(n log n),100000,1000000,0.488
+sort,HeapSort,reversed,O(n log n),100000,1000000,1.028
+sort,QuickSort,reversed,O(n log n),100000,1000000,1.057
+sort,Timsort,reversed,O(n log n),100000,1000000,0.652

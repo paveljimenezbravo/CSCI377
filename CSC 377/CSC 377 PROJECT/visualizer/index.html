@@ -223,7 +223,7 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
         <div class="stat" title="Average total time queued for trips that finished since the window began"><span class="label">Avg wait, finished trips</span><b data-stat="avg">&ndash;</b></div>
         <div class="stat" title="Cars queued at a stop line anywhere in the corridor right now"><span class="label">In queues now</span><b data-stat="queued">&ndash;</b></div>
         <div class="stat" title="Trips that left the corridor since the window began"><span class="label">Trips finished</span><b data-stat="through">&ndash;</b></div>
-        <div class="stat" title="Accumulated CPU time spent sorting lane queues in this simulation run"><span class="label">Sort CPU</span><b data-stat="sort">&ndash;</b></div>
+        <div class="stat" title="Measured elapsed time spent sorting lane queues over the full simulation run; zero for this no-sorting baseline"><span class="label">Measured sort time</span><b data-stat="sort">&ndash;</b></div>
       </div>
     </div>
     <canvas class="road" role="img" aria-label="Top corridor with fixed-timing lights: five traffic lights with cars queuing and moving"></canvas>
@@ -237,8 +237,8 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
         <div class="stat" title="Average total time queued for trips that finished since the window began"><span class="label">Avg wait, finished trips</span><b data-stat="avg">&ndash;</b></div>
         <div class="stat" title="Cars queued at a stop line anywhere in the corridor right now"><span class="label">In queues now</span><b data-stat="queued">&ndash;</b></div>
         <div class="stat" title="Trips that left the corridor since the window began"><span class="label">Trips finished</span><b data-stat="through">&ndash;</b></div>
-        <div class="stat" title="Measured CPU time spent sorting lane queues"><span class="label">Sort CPU</span><b data-stat="sort">&ndash;</b></div>
-        <div class="stat" title="Average illustrative simulation delay per non-empty lane sort"><span class="label">Mean delay / sort</span><b data-stat="delay">&ndash;</b></div>
+        <div class="stat" title="Measured elapsed time spent sorting lane queues over the full simulation run; varies by machine and run"><span class="label">Measured sort time</span><b data-stat="sort">&ndash;</b></div>
+        <div class="stat" title="Average modeled delay per executed lane sort over the full simulation run; queues need at least two cars to be sorted"><span class="label">Mean delay / sort</span><b data-stat="delay">&ndash;</b></div>
       </div>
     </div>
     <canvas class="road" role="img" aria-label="Adaptive traffic corridor using HeapSort"></canvas>
@@ -252,8 +252,8 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
         <div class="stat" title="Average total time queued for trips that finished since the window began"><span class="label">Avg wait, finished trips</span><b data-stat="avg">&ndash;</b></div>
         <div class="stat" title="Cars queued at a stop line anywhere in the corridor right now"><span class="label">In queues now</span><b data-stat="queued">&ndash;</b></div>
         <div class="stat" title="Trips that left the corridor since the window began"><span class="label">Trips finished</span><b data-stat="through">&ndash;</b></div>
-        <div class="stat" title="Measured CPU time spent sorting lane queues"><span class="label">Sort CPU</span><b data-stat="sort">&ndash;</b></div>
-        <div class="stat" title="Average illustrative simulation delay per non-empty lane sort"><span class="label">Mean delay / sort</span><b data-stat="delay">&ndash;</b></div>
+        <div class="stat" title="Measured elapsed time spent sorting lane queues over the full simulation run; varies by machine and run"><span class="label">Measured sort time</span><b data-stat="sort">&ndash;</b></div>
+        <div class="stat" title="Average modeled delay per executed lane sort over the full simulation run; queues need at least two cars to be sorted"><span class="label">Mean delay / sort</span><b data-stat="delay">&ndash;</b></div>
       </div>
     </div>
     <canvas class="road" role="img" aria-label="Adaptive traffic corridor using QuickSort"></canvas>
@@ -263,7 +263,7 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
     <div class="timeline-head">
       <div>
         <h2>How each algorithm sorts the same lane</h2>
-        <p>Steps are captured from a real queue in this scenario. The final priority order is the same.</p>
+        <p>Both methods start with the same cars and the same rule for who goes first. They take different steps, but finish with the same line.</p>
       </div>
       <div class="sort-controls">
         <button class="btn" id="sort-play" type="button">Play steps</button>
@@ -273,6 +273,28 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
       </div>
     </div>
     <p id="sort-demo-note" class="scenario-note"></p>
+    <div class="sort-explanations">
+      <article>
+        <h3>What you are seeing</h3>
+        <p>Each bar is one waiting car. Taller bars belong closer to the front of the line; the label is the car's ID. Blue marks cars being checked or moved. Amber is QuickSort's marker car. Green shows the part HeapSort has finished. This is an animation of arranging the line, not cars changing lanes on the street.</p>
+      </article>
+      <article>
+        <h3>HeapSort</h3>
+        <p>HeapSort makes a tree-like arrangement to help find which car belongs next in the finished line. It moves that car into the green area, fixes the remaining group, and repeats until the whole line is sorted.</p>
+      </article>
+      <article>
+        <h3>QuickSort</h3>
+        <p>QuickSort picks one car as a marker. It moves cars that should go ahead of the marker to one side and the rest to the other side. Then it repeats this with the smaller groups until the line is sorted.</p>
+      </article>
+      <article>
+        <h3>Why it can affect traffic</h3>
+        <p>The light chooses which street gets green; the sorting method only arranges cars within a lane. The model adds a small pretend delay for each check or move before cars can leave. This can shift when a line starts moving and affect later queues. The delay is an example for the simulation, not a real-world measurement.</p>
+      </article>
+      <article>
+        <h3>What the numbers mean</h3>
+        <p><b>Comparisons</b> are checks between cars; <b>writes</b> are moves in the list. <b>Measured sort time</b> is the total stopwatch time Python spent sorting during the run. <b>Mean delay / sort</b> is the extra pretend wait added for each sort, averaged across the run. For example, 20 checks and 10 moves add 0.3 seconds in this model.</p>
+      </article>
+    </div>
     <div class="sort-grid">
       <article class="sort-card">
         <h3>HeapSort <span id="heap-counts"></span></h3>
@@ -330,7 +352,7 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
       </article>
       <article>
         <h3>Lane sorting</h3>
-        <p>When a lane gets a green, its queue is sorted by priority (seconds waited, longest first). HeapSort builds a heap and extracts its maximum; QuickSort chooses pivots and partitions the queue. The step panels show those different operations on the same captured lane.</p>
+        <p>When a lane gets a green, the controller has already chosen the street. HeapSort and QuickSort then arrange the cars in each lane using the same priority rule. They produce the same order, but take different numbers of checks and moves. The model turns those steps into a small delay before cars leave, which can slightly change later queues.</p>
       </article>
     </div>
   </section>
@@ -853,18 +875,21 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
     };
     const bold = text => { const b = document.createElement('b'); b.textContent = text; return b; };
     const range = `${clockText(sc.clock_start_s, false)}–${clockText(sc.clock_start_s + sc.duration_s, false)}`;
-    box.append(`The ${summaries[0].summary.arrivals.toLocaleString('en-US')} cars that arrived ${range} waited on average: `);
+    box.append(`Of the ${summaries[0].summary.arrivals.toLocaleString('en-US')} cars that joined a queue during ${range}, average wait among trips completed by the end of each run was: `);
     summaries.forEach((entry, index) => {
       if (index) box.append(index === summaries.length - 1 ? ', and ' : '; ');
+      const avgWait = entry.summary.avg_wait_s;
       box.append(who(entry.name === BASELINE ? 'fixed timing' : `adaptive ${entry.name}`, entry.name),
-                 ' ', bold(`${entry.summary.avg_wait_s.toFixed(1)} s`));
+                 ' ', bold(avgWait == null ? 'unavailable' : `${avgWait.toFixed(1)} s`),
+                 ` (${entry.summary.completed_arrivals.toLocaleString('en-US')} completed)`);
     });
     box.append('. Adaptive runs include the modeled sorting delay shown below.');
   }
 
   function updateScenarioNote() {
     const sc = state.scenario;
-    $('#scenario-note').textContent = `${sc.day_label}. ${sc.description}`;
+    $('#scenario-note').textContent =
+      `${sc.day_label}. ${sc.description} Live values follow playback; sort metrics cover the full run.`;
   }
 
   // ------------------------------------------------------------------ drawing loop
@@ -933,17 +958,17 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
   }
 
   const sortActions = {
-    start: 'Start with the same unsorted lane.',
-    compare_children: 'Compare the two child priorities.',
-    compare_parent: 'Compare the parent with its larger child.',
-    sift_down: 'Move the larger child up the heap.',
-    place_item: 'Place the saved item in the heap.',
-    extract_max: 'Move the largest item into the sorted suffix.',
-    choose_pivot: 'Choose a random pivot and move it to the end.',
-    partition_compare: 'Compare this car with the pivot.',
-    partition_swap: 'Move a smaller-priority key to the left partition.',
-    pivot_placed: 'Put the pivot in its final sorted position.',
-    complete: 'Finished: both algorithms produce the same priority order.',
+    start: 'Start with the same line of cars.',
+    compare_children: 'Check these two cars to keep HeapSort in order.',
+    compare_parent: 'Check whether these cars are in the right order.',
+    sift_down: "Move a car to a better spot in HeapSort's group.",
+    place_item: 'Put this car back into its place.',
+    extract_max: "Move this car into HeapSort's finished section.",
+    choose_pivot: 'Choose a marker car for this round.',
+    partition_compare: 'Compare this car with the marker.',
+    partition_swap: 'Put this car on the earlier side of the marker.',
+    pivot_placed: 'Put the marker in its final place.',
+    complete: 'Finished: both methods have the same line of cars.',
   };
   let sortTimer = 0;
   function setSortPlaying(on) {
@@ -980,7 +1005,7 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
     $('#sort-play').disabled = false;
     $('#sort-step').disabled = false;
     $('#sort-progress').disabled = false;
-    note.textContent = `${demo.items.length} cars from a recorded lane. Bar height represents priority; the green suffix marks HeapSort items already extracted. Modeled traffic delay uses ${Math.round(G.sort_delay_per_operation_s * 1000)} ms per comparison or list write (illustrative, not measured hardware time).`;
+    note.textContent = `${demo.items.length} cars from one recorded lane. Taller bars go earlier in the line; green shows the part HeapSort has finished. The model adds ${Math.round(G.sort_delay_per_operation_s * 1000)} ms for each check or move. This is an example, not measured traffic delay.`;
     const progress = Number($('#sort-progress').value) / 1000;
     const itemById = new Map(demo.items.map(item => [item.id, item]));
     for (const [name, prefix] of [['HeapSort', 'heap'], ['QuickSort', 'quick']]) {

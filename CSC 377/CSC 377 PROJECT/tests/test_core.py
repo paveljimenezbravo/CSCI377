@@ -355,6 +355,27 @@ class VisualizerTraceTests(unittest.TestCase):
         self.assertEqual(len(packed["signals"]), config.N_INTERSECTIONS)
         self.assertTrue(all(light[0][0] <= -3000 for light in packed["signals"]))   # state known from the start
 
+    def test_packed_window_keeps_unfinished_vehicles_and_counts_all_arrivals(self):
+        recorder = trace.TraceRecorder()
+        completed = SimpleNamespace(vid=1, approach=simulation.MAIN, emergency=False,
+                                    lane=0, speed_mps=10.0)
+        unfinished = SimpleNamespace(vid=2, approach=simulation.MAIN, emergency=False,
+                                     lane=1, speed_mps=10.0)
+        recorder.queued(completed, 0, 10.0)
+        recorder.released(completed, 0, 12.0)
+        recorder.queued(unfinished, 0, 15.0)
+
+        packed = recorder.pack(0, 30)
+
+        self.assertEqual(packed["summary"]["arrivals"], 2)
+        self.assertEqual(packed["summary"]["completed_arrivals"], 1)
+        self.assertEqual(packed["summary"]["avg_wait_s"], 2.0)
+        self.assertEqual(packed["summary"]["finished_in_window"], 1)
+        self.assertEqual(len(packed["vehicles"]), 2)
+        queued_vehicle = next(row for row in packed["vehicles"] if row[0] == 2)
+        self.assertGreater(queued_vehicle[7][-1], 30 * 10)
+        self.assertEqual(packed["waiting"][15], 1)
+
     def test_sorting_demo_records_distinct_steps_with_same_final_order(self):
         recorder = trace.TraceRecorder()
         sample = [(float(key), vid, object()) for key, vid in

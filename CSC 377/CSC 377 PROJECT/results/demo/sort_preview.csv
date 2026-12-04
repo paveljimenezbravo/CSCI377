@@ -1,7 +1,7 @@
 n,algorithm,median_ms
-10000,HeapSort,18.041
-10000,QuickSort,11.613
-10000,Timsort,2.256
-100000,HeapSort,234.228
-100000,QuickSort,142.088
-100000,Timsort,30.54
+10000,HeapSort,11.28
+10000,QuickSort,7.44
+10000,Timsort,1.455
+100000,HeapSort,149.264
+100000,QuickSort,90.528
+100000,Timsort,19.235

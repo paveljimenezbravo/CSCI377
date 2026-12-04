@@ -150,21 +150,26 @@ browser. Three corridors replay the same normal-traffic arrivals second by secon
 - **Three 30-minute scenarios:** the evening rush (Wednesday 5:00-5:30 pm, the busiest half
   hour in the dataset), the 1.5x stress test from `run_demo.py`, and a quiet night (2:00-2:30 am).
 - **Street view:** stop lines show each signal; queues build and clear along 3rd Ave.
-- **Live numbers** under each corridor show average wait for finished trips, cars queued now,
-  and trips finished. Adaptive corridors also show measured sort time and mean modeled delay
-  per sort; the fixed baseline does no sorting, so its sort time is zero. The chart compares
-  queued cars in all three corridors. Click the chart to jump in time.
+- **Live numbers** under each corridor show average wait for trips finished by the playhead,
+  cars queued now, and trips finished since the window began. Vehicles still queued when a
+  run stops are included in both the trace and the queue count. The headline counts all cars
+  that joined a queue during the selected window and gives average waits among the trips each
+  run completed, with those completion counts shown.
+- Adaptive corridors also show measured sort time and mean modeled delay per sort. Both
+  summarize the **full simulation run**, not only the visible 30-minute window; the measured
+  time varies by machine, and the fixed baseline does no sorting. The chart compares queued
+  cars in all three corridors. Click the chart to jump in time.
 - Shortcuts: Space play/pause, arrows 10 s, Shift + arrows 1 min.
 
 The two sort metrics answer different questions. **Measured sort time** is total elapsed
-wall-clock time accumulated around the Python sorting calls, so it can vary with the computer
-and run. **Mean delay / sort** is an assumed simulation cost: total modeled sorting delay
-divided by the number of executed lane sorts (a lane is sorted only when it has at least two
-cars). Each comparison and list write adds 10 ms; for example, 20 comparisons and 10 writes
-produce 300 ms of modeled delay for that sort. The delay holds the lane before releases, which
-can shift car departures, queue lengths, and subsequent arrivals. It is a way to make the
-algorithm-work difference visible, not a claim about real traffic or the algorithms' hardware
-latency.
+wall-clock time accumulated around the Python sorting calls over the full simulation run, so
+it can vary with the computer and run. **Mean delay / sort** is an assumed simulation cost:
+total modeled sorting delay divided by the number of executed lane sorts over that same full
+run (a lane is sorted only when it has at least two cars). Each comparison and list write adds
+10 ms; for example, 20 comparisons and 10 writes produce 300 ms of modeled delay for that
+sort. The delay holds the lane before releases, which can shift car departures, queue lengths,
+and subsequent arrivals. It is a way to make the algorithm-work difference visible, not a
+claim about real traffic or the algorithms' hardware latency.
 
 `run_visualizer.py` simulates each adaptive run with the illustrative sorting delay above.
 **The browser replays; it doesn't re-simulate.** `run_corridor(..., recorder=...)` writes down every queue

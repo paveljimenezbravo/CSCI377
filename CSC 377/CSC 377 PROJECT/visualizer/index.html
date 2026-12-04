@@ -223,7 +223,7 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
         <div class="stat" title="Average total time queued for trips that finished since the window began"><span class="label">Avg wait, finished trips</span><b data-stat="avg">&ndash;</b></div>
         <div class="stat" title="Cars queued at a stop line anywhere in the corridor right now"><span class="label">In queues now</span><b data-stat="queued">&ndash;</b></div>
         <div class="stat" title="Trips that left the corridor since the window began"><span class="label">Trips finished</span><b data-stat="through">&ndash;</b></div>
-        <div class="stat" title="Measured elapsed time spent sorting lane queues; zero for this no-sorting baseline"><span class="label">Measured sort time</span><b data-stat="sort">&ndash;</b></div>
+        <div class="stat" title="Measured elapsed time spent sorting lane queues over the full simulation run; zero for this no-sorting baseline"><span class="label">Measured sort time</span><b data-stat="sort">&ndash;</b></div>
       </div>
     </div>
     <canvas class="road" role="img" aria-label="Top corridor with fixed-timing lights: five traffic lights with cars queuing and moving"></canvas>
@@ -237,8 +237,8 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
         <div class="stat" title="Average total time queued for trips that finished since the window began"><span class="label">Avg wait, finished trips</span><b data-stat="avg">&ndash;</b></div>
         <div class="stat" title="Cars queued at a stop line anywhere in the corridor right now"><span class="label">In queues now</span><b data-stat="queued">&ndash;</b></div>
         <div class="stat" title="Trips that left the corridor since the window began"><span class="label">Trips finished</span><b data-stat="through">&ndash;</b></div>
-        <div class="stat" title="Measured elapsed time spent sorting lane queues; varies by machine and run"><span class="label">Measured sort time</span><b data-stat="sort">&ndash;</b></div>
-        <div class="stat" title="Average modeled delay per executed lane sort; queues need at least two cars to be sorted"><span class="label">Mean delay / sort</span><b data-stat="delay">&ndash;</b></div>
+        <div class="stat" title="Measured elapsed time spent sorting lane queues over the full simulation run; varies by machine and run"><span class="label">Measured sort time</span><b data-stat="sort">&ndash;</b></div>
+        <div class="stat" title="Average modeled delay per executed lane sort over the full simulation run; queues need at least two cars to be sorted"><span class="label">Mean delay / sort</span><b data-stat="delay">&ndash;</b></div>
       </div>
     </div>
     <canvas class="road" role="img" aria-label="Adaptive traffic corridor using HeapSort"></canvas>
@@ -252,8 +252,8 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
         <div class="stat" title="Average total time queued for trips that finished since the window began"><span class="label">Avg wait, finished trips</span><b data-stat="avg">&ndash;</b></div>
         <div class="stat" title="Cars queued at a stop line anywhere in the corridor right now"><span class="label">In queues now</span><b data-stat="queued">&ndash;</b></div>
         <div class="stat" title="Trips that left the corridor since the window began"><span class="label">Trips finished</span><b data-stat="through">&ndash;</b></div>
-        <div class="stat" title="Measured elapsed time spent sorting lane queues; varies by machine and run"><span class="label">Measured sort time</span><b data-stat="sort">&ndash;</b></div>
-        <div class="stat" title="Average modeled delay per executed lane sort; queues need at least two cars to be sorted"><span class="label">Mean delay / sort</span><b data-stat="delay">&ndash;</b></div>
+        <div class="stat" title="Measured elapsed time spent sorting lane queues over the full simulation run; varies by machine and run"><span class="label">Measured sort time</span><b data-stat="sort">&ndash;</b></div>
+        <div class="stat" title="Average modeled delay per executed lane sort over the full simulation run; queues need at least two cars to be sorted"><span class="label">Mean delay / sort</span><b data-stat="delay">&ndash;</b></div>
       </div>
     </div>
     <canvas class="road" role="img" aria-label="Adaptive traffic corridor using QuickSort"></canvas>
@@ -875,18 +875,21 @@ kbd { font: 600 12px var(--font-num); border: 1px solid var(--axis); border-bott
     };
     const bold = text => { const b = document.createElement('b'); b.textContent = text; return b; };
     const range = `${clockText(sc.clock_start_s, false)}–${clockText(sc.clock_start_s + sc.duration_s, false)}`;
-    box.append(`The ${summaries[0].summary.arrivals.toLocaleString('en-US')} cars that arrived ${range} waited on average: `);
+    box.append(`Of the ${summaries[0].summary.arrivals.toLocaleString('en-US')} cars that joined a queue during ${range}, average wait among trips completed by the end of each run was: `);
     summaries.forEach((entry, index) => {
       if (index) box.append(index === summaries.length - 1 ? ', and ' : '; ');
+      const avgWait = entry.summary.avg_wait_s;
       box.append(who(entry.name === BASELINE ? 'fixed timing' : `adaptive ${entry.name}`, entry.name),
-                 ' ', bold(`${entry.summary.avg_wait_s.toFixed(1)} s`));
+                 ' ', bold(avgWait == null ? 'unavailable' : `${avgWait.toFixed(1)} s`),
+                 ` (${entry.summary.completed_arrivals.toLocaleString('en-US')} completed)`);
     });
     box.append('. Adaptive runs include the modeled sorting delay shown below.');
   }
 
   function updateScenarioNote() {
     const sc = state.scenario;
-    $('#scenario-note').textContent = `${sc.day_label}. ${sc.description}`;
+    $('#scenario-note').textContent =
+      `${sc.day_label}. ${sc.description} Live values follow playback; sort metrics cover the full run.`;
   }
 
   // ------------------------------------------------------------------ drawing loop

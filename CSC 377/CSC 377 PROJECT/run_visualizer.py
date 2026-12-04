@@ -95,7 +95,8 @@ def main():
             s = run["summary"]
             print(f"      {name:<10} sorting {s['sorting_time_ms']:>7.1f} ms; "
                   f"average wait {s['avg_wait_s']:>6.1f} s; "
-                  f"{s['arrivals']:,} cars")
+                  f"{s['arrivals']:,} arrivals, "
+                  f"{s['completed_arrivals']:,} completed")
         scenarios.append({"id": sid, "title": title, "description": description,
                           "day_label": label, "clock_start_s": hour * 3600,
                           "duration_s": WINDOW_S, "runs": runs})

@@ -103,6 +103,7 @@ class TraceRecorder:
         """
         lo, hi = start_s - history_s - margin_s, end_s + margin_s
         vehicles, summary_rows = [], []
+        arrivals = 0
         yielding_lane_changes = sum(
             start_s <= tick < end_s
             for vid, changes in self.lane_changes.items()
@@ -110,18 +111,23 @@ class TraceRecorder:
             for _, _, _, tick in changes
         )
         for vid, hops in self.hops.items():
-            if hops[-1][2] is None:                      # never released: run stopped early
-                continue
             first, last = hops[0][1], hops[-1][2]
             v = self.vehicles[vid]
-            wait = sum(released - joined for _, joined, released, _ in hops)
             if start_s <= first < end_s:
-                summary_rows.append((v.approach, v.emergency, wait, last))
+                arrivals += 1
+                if last is not None:
+                    wait = sum(released - joined for _, joined, released, _ in hops)
+                    summary_rows.append((v.approach, v.emergency, wait, last))
+            if last is None:                            # still queued when the run stopped
+                last = end_s + margin_s
+            wait = sum(released - joined for _, joined, released, _ in hops
+                       if released is not None)
             if first >= hi or last < lo:
                 continue
             times = []
             for _, joined, released, _ in hops:
-                times += [_ds(joined, start_s), _ds(released, start_s)]
+                times += [_ds(joined, start_s),
+                          _ds(end_s + margin_s if released is None else released, start_s)]
             vehicles.append([vid, APPROACH_CODES[v.approach], v.lane, int(v.emergency),
                              int(round(v.speed_mps * 10)), hops[0][0], int(round(wait * 10)), times,
                              [hop[3] for hop in hops],
@@ -149,20 +155,21 @@ class TraceRecorder:
             preempt.append([[_ds(a, start_s), _ds(b, start_s)] for a, b in spans if b > lo and a < hi])
 
         waiting = self.waiting_series(start_s, end_s)
-        return {"summary": _summary(summary_rows, start_s, end_s, waiting, yielding_lane_changes),
+        return {"summary": _summary(summary_rows, arrivals, start_s, end_s, waiting,
+                                    yielding_lane_changes),
                 "signals": signals, "preempt": preempt, "waiting": waiting, "vehicles": vehicles}
 
 
-def _summary(rows, start_s, end_s, waiting, yielding_lane_changes):
-    """Window results for vehicles that ARRIVED in [start_s, end_s) (whole trips, so a car
-    still queued when the window closes counts with its full wait)."""
+def _summary(rows, arrivals, start_s, end_s, waiting, yielding_lane_changes):
+    """Window results; waits use completed trips, while arrivals include unfinished trips."""
     def mean(values):
         values = list(values)
         return round(float(np.mean(values)), 1) if values else None
 
     waits = [w for _, _, w, _ in rows]
     return {
-        "arrivals": len(rows),
+        "arrivals": arrivals,
+        "completed_arrivals": len(rows),
         "avg_wait_s": mean(waits),
         "avg_wait_avenue_s": mean(w for a, _, w, _ in rows if a == MAIN),
         "avg_wait_cross_s": mean(w for a, _, w, _ in rows if a == CROSS),

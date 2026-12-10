@@ -2,6 +2,8 @@
 
 **CSCI 377** · Yinson Tso, Pavel Jimenez-Bravo
 
+**Project report:** [Google Doc](https://docs.google.com/document/d/1JgJrJxGx9CTmuYRdYeHhZ0HRME5gcDVQ5O6eLpszxVU/edit?usp=sharing)
+
 This is a Python simulation of a 5-light 3rd Avenue corridor. It compares a fixed-timing
 baseline against adaptive controllers built from the algorithms in the project PDF:
 HeapSort lane ordering, greedy phase allocation, and green-wave offsets. The separate
